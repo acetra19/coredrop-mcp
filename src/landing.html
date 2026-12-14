@@ -9,6 +9,7 @@
 <meta property="og:description" content="Free, read-only connector: Claude, ChatGPT and Cursor read Core Blockchain and prepare CorePass payments.">
 <meta property="og:image" content="https://mcp.coredrop.fun/og.jpg">
 <meta property="og:type" content="website">
+<meta property="og:video" content="https://mcp.coredrop.fun/speakcore.mp4">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#06080f">
 <style>
@@ -39,6 +40,8 @@ h1 span{color:var(--cyan)}
 .endpoint code{flex:1;font:clamp(15px,3.8vw,24px) Mono,monospace;color:var(--cyan);padding:16px 18px;overflow-wrap:anywhere}
 .endpoint button{font:700 15px system-ui,sans-serif;letter-spacing:.04em;border:0;background:var(--cyan);color:var(--bg);padding:0 22px;cursor:pointer}
 .endpoint button.done{background:var(--ok)}
+.video{margin:34px 0 0;border:1px solid rgba(0,240,255,.25);border-radius:10px;overflow:hidden;background:#000;aspect-ratio:16/9}
+.video video{display:block;width:100%;height:100%}
 .hint{font:13px Mono,monospace;color:var(--dim)}
 h2{font:700 clamp(22px,4.4vw,30px)/1.25 system-ui,-apple-system,Segoe UI,sans-serif;margin:64px 0 6px}
 h2 small{display:block;font:13px Mono,monospace;color:var(--cyan);letter-spacing:.12em;margin-bottom:6px}
@@ -87,6 +90,8 @@ footer a{color:var(--cyan)}
 
  <div class="endpoint"><code id="ep">https://mcp.coredrop.fun/mcp</code><button id="cp" type="button">COPY</button></div>
  <div class="hint">Add this one link to your AI as a custom connector / remote MCP server. No account, no sign-up. <a style="color:var(--cyan)" href="https://github.com/acetra19/coredrop-mcp">Open source</a>.</div>
+
+ <div class="video"><video controls playsinline preload="metadata" poster="/poster.jpg" src="/speakcore.mp4"></video></div>
 
  <h2><small>01 // ASK</small>Ask in plain words</h2>
  <div class="chat">
