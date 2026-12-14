@@ -188,7 +188,7 @@ export const MIN_SETTLED = 3; // settled calls in a month to qualify for the mon
 
 /** Everything about one caller, computed from settled questions. */
 function statsOf(id, month) {
-  const out = { points: 0, monthPoints: 0, monthSettled: 0, vsCrowd: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, updates: 0, dayStreak: 0, badges: [], history: [] };
+  const out = { points: 0, monthPoints: 0, monthSettled: 0, monthRight: 0, vsCrowd: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, updates: 0, dayStreak: 0, badges: [], history: [] };
   const mine = db.log.filter((e) => e.who === id);
   const seen = new Set(); for (const e of mine) { if (seen.has(e.market)) out.updates++; seen.add(e.market); }
   const days = new Set(mine.map((e) => new Date(e.at).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' })));
@@ -205,7 +205,7 @@ function statsOf(id, month) {
     const right = m.type === 'yesno' ? (t.value > 50) === !!m.outcome && t.value !== 50 : pts >= 50;
     out.points += pts; out.settled++;
     if (m.type === 'yesno' && typeof m.crowdFinal === 'number') out.vsCrowd += Math.round(brierBase(t.value, m.outcome) - brierBase(m.crowdFinal, m.outcome));
-    if (monthKey(m.resolvedAt) === month) { out.monthPoints += pts; out.monthSettled++; }
+    if (monthKey(m.resolvedAt) === month) { out.monthPoints += pts; out.monthSettled++; if (right) out.monthRight++; }
     if (right) { out.right++; out.streak++; out.bestStreak = Math.max(out.bestStreak, out.streak); } else out.streak = 0;
     if (right && m.type === 'yesno' && (t.value >= 90 || t.value <= 10)) bold = true;
     if (right && m.type === 'yesno' && typeof t.crowdBefore === 'number' && ((m.outcome && t.crowdBefore < 35) || (!m.outcome && t.crowdBefore > 65))) contrarian = true;
@@ -232,13 +232,40 @@ function statsOf(id, month) {
   return out;
 }
 
-function leaderboard(period) {
-  const month = monthKey(new Date().toISOString());
+function leaderboard(period, month = monthKey(new Date().toISOString())) {
   const ids = new Set(); for (const m of db.markets) for (const id of Object.keys(db.tips[m.id] || {})) ids.add(id);
-  return [...ids].map((id) => { const st = statsOf(id, month); return { id, ...profileOf(id), points: period === 'month' ? st.monthPoints : st.points, settled: st.settled, accuracy: st.accuracy, streak: st.streak, dayStreak: st.dayStreak, vsCrowd: st.vsCrowd, eligible: st.eligible, rank: st.rank, badges: st.badges.length }; })
+  return [...ids].map((id) => { const st = statsOf(id, month); return { id, ...profileOf(id), points: period === 'month' ? st.monthPoints : st.points, settled: period === 'month' ? st.monthSettled : st.settled, accuracy: period === 'month' ? (st.monthSettled ? Math.round((100 * st.monthRight) / st.monthSettled) : null) : st.accuracy, streak: st.streak, dayStreak: st.dayStreak, vsCrowd: st.vsCrowd, eligible: st.eligible, rank: st.rank, badges: st.badges.length }; })
     .filter((r) => r.settled > 0 || period !== 'month')
-    .sort((a, b) => b.points - a.points || (b.accuracy ?? -1) - (a.accuracy ?? -1)).slice(0, 100)
+    .sort((a, b) => b.points - a.points || (b.accuracy ?? -1) - (a.accuracy ?? -1))
     .map((r, i) => ({ place: i + 1, ...r }));
+}
+
+// ---------- leagues: placement from last month's finish (top 20 % Gold, next 30 % Silver, rest Bronze) ----------
+export const LEAGUE_MIN = 30; // leagues start once this many callers finished a month with settled calls
+const LEAGUES = ['Gold', 'Silver', 'Bronze'];
+const prevMonth = (mk) => { const [y, m] = mk.split('-').map(Number); const d = new Date(Date.UTC(y, m - 2, 1)); return d.toISOString().slice(0, 7); };
+let leagueCache = { key: '', at: 0, map: null, size: 0 };
+function leagueTable(month) {
+  if (leagueCache.key === month && Date.now() - leagueCache.at < 60_000) return leagueCache;
+  const rows = leaderboard('month', prevMonth(month));
+  const map = new Map();
+  rows.forEach((r, i) => map.set(r.id, i / rows.length < 0.2 ? 'Gold' : i / rows.length < 0.5 ? 'Silver' : 'Bronze'));
+  leagueCache = { key: month, at: Date.now(), map, size: rows.length };
+  return leagueCache;
+}
+function leagueOf(id, month = monthKey(new Date().toISOString())) {
+  const t = leagueTable(month);
+  if (t.size < LEAGUE_MIN) return { active: false, name: 'Open', needed: LEAGUE_MIN - t.size };
+  return { active: true, name: t.map.get(id) || 'Bronze' };
+}
+
+/** A caller's month in one picture: place, points, accuracy, league. */
+function seasonOf(id, month) {
+  const st = statsOf(id, month);
+  const board = leaderboard('month', month);
+  const row = board.find((r) => r.id === id);
+  return { id, ...profileOf(id), month, place: row ? row.place : null, of: board.length, points: st.monthPoints, settled: st.monthSettled, right: st.monthRight,
+    accuracy: st.monthSettled ? Math.round((100 * st.monthRight) / st.monthSettled) : null, rank: st.rank, badges: st.badges, league: leagueOf(id, month).name };
 }
 
 function compare(a, b) {
@@ -414,7 +441,12 @@ export async function handleOracle(req, res, url) {
     }
     if (p === '/callout/api/leaderboard' && req.method === 'GET') {
       const period = url.searchParams.get('period') === 'month' ? 'month' : 'all';
-      json(res, 200, { period, month: monthKey(new Date().toISOString()), leaderboard: leaderboard(period) }); return true;
+      const month = monthKey(new Date().toISOString());
+      let rows = leaderboard(period, month).map((r) => ({ ...r, league: leagueOf(r.id, month).name }));
+      const lg = url.searchParams.get('league');
+      if (lg && LEAGUES.includes(lg)) rows = rows.filter((r) => r.league === lg).map((r, i) => ({ ...r, place: i + 1 }));
+      const lt = leagueTable(month);
+      json(res, 200, { period, month, leagues: { active: lt.size >= LEAGUE_MIN, needed: Math.max(0, LEAGUE_MIN - lt.size), promote: 'Top 20 % move up, bottom 50 % of Gold and Silver move down next month' }, leaderboard: rows.slice(0, 100) }); return true;
     }
     if (p === '/callout/api/pulse' && req.method === 'GET') {
       const open = db.markets.filter(isOpen);
@@ -433,12 +465,30 @@ export async function handleOracle(req, res, url) {
       json(res, 200, { open: open.length, callers, calls: db.log.length, nextSettle: next ? { id: next.id, question: next.question, at: next.resolvesAt } : null, activity, settled });
       return true;
     }
+    if (p === '/callout/api/duel' && req.method === 'GET') {
+      const m = db.markets.find((x) => x.id === url.searchParams.get('market'));
+      const vs = findUser(url.searchParams.get('vs'));
+      if (!m || !vs) throw new Error('Unknown question or caller');
+      const theirs = db.tips[m.id]?.[vs];
+      const mine = u ? db.tips[m.id]?.[u.id] : null;
+      const reveal = !!mine || !isOpen(m) || (u && u.id === vs);
+      const out = { market: pub(m, u?.id), challenger: { id: vs, ...profileOf(vs) }, challengerCalled: !!theirs, reveal };
+      if (reveal && theirs) out.challengerCall = theirs.value;
+      if (m.status === 'resolved') { out.challengerPoints = theirs ? pointsFor(m, vs) : null; out.myPoints = mine ? pointsFor(m, u.id) : null; }
+      json(res, 200, out); return true;
+    }
+    if (p.startsWith('/callout/api/season/') && req.method === 'GET') {
+      const id = findUser(decodeURIComponent(p.split('/').pop()));
+      if (!id) { json(res, 404, { error: 'Caller not found' }); return true; }
+      const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : monthKey(new Date().toISOString());
+      json(res, 200, seasonOf(id, month)); return true;
+    }
     if (p === '/callout/api/config' && req.method === 'GET') { json(res, 200, { kyc: kycMode(), avatars: AVATARS, colors: COLORS, ranks: RANKS }); return true; }
     if (p === '/callout/api/me' && req.method === 'GET') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
-      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, ...st }); return true;
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
@@ -545,3 +595,11 @@ export async function handleOracle(req, res, url) {
   } catch (e) { json(res, 400, { error: String(e?.message || e) }); return true; }
   return false;
 }
+
+// ---------- read helpers for share images ----------
+export const calloutRead = {
+  findUser, profileOf, seasonOf, leagueOf, statsOf: (id) => statsOf(id, monthKey(new Date().toISOString())),
+  market: (id) => { const m = db.markets.find((x) => x.id === id); return m ? pub(m, null) : null; },
+  tipOf: (marketId, id) => db.tips[marketId]?.[id] || null,
+  monthNow: () => monthKey(new Date().toISOString()),
+};
