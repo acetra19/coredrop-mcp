@@ -144,6 +144,8 @@ export function settleValue(key, at) {
   if (v.length < 2) return null;
   return v.length % 2 ? v[(v.length - 1) / 2] : round((v[v.length / 2 - 1] + v[v.length / 2]) / 2, 6);
 }
+/** Latest sampled value (sync, for cards). */
+export function latest(key) { const a = st.s[key] || []; return a.length ? a[a.length - 1][1] : null; }
 /** History for charts, thinned to at most `max` points. */
 export function history(key, days = 30, max = 120) {
   const a = (st.s[key] || []).filter((x) => x[0] >= Date.now() - days * 86400_000);

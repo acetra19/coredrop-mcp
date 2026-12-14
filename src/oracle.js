@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { authUser } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
-import { live, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
+import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.ORACLE_DATA || path.join(HERE, '..', 'data', 'oracle.json');
@@ -190,14 +190,25 @@ function categoryOf(m) {
   return 'dOckie';
 }
 
+/** Current value and distance to the target, so a card reads like news (facts only, no crowd). */
+function liveNow(m) {
+  const r = m.resolver || {}; const f = feedFor(r.kind || ''); if (!f || m.status !== 'open') return undefined;
+  let v = latest(f); if (v === null) return undefined;
+  if (isMcap(r.kind)) v = v * supply()[f];
+  if (r.kind === 'burn_delta') v = v - (r.base || 0);
+  const out = { value: v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6 };
+  if (typeof r.n === 'number' && r.n > 0) { if (f === 'xcb' || f === 'ctn') { if (v > 0) out.gapPct = Math.round(((r.n - v) / v) * 1000) / 10; } else out.gapAbs = Math.round(r.n - v); }
+  return out;
+}
 function pub(m, uid) {
   const mine = uid ? db.tips[m.id]?.[uid] : null;
   return {
     id: m.id, no: m.no, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
-    status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : 'closed', auto: m.resolver?.kind !== 'manual',
+    status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : m.status === 'void' ? 'void' : 'closed', voidReason: m.status === 'void' ? m.voidReason || 'Cancelled' : undefined, auto: m.resolver?.kind !== 'manual',
     outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: { ...crowd(m), ...(m.type === 'number' ? { dist: Object.values(db.tips[m.id] || {}).map((x) => x.value).sort((a, b) => a - b).slice(0, 300) } : {}) }, history: crowdSeries(m) }),
     bot: (mine || !isOpen(m)) && m.bot?.length ? { value: m.bot[m.bot.length - 1][1], why: m.bot[m.bot.length - 1][2], points: m.status === 'resolved' ? m.botScore : undefined, series: m.bot.map((x) => [x[0], x[1]]) } : m.bot?.length ? { hidden: true } : null,
+    now: liveNow(m),
     feed: feedFor(m.resolver?.kind || '') && m.resolver.kind !== 'burn_delta' ? { key: feedFor(m.resolver.kind), mcap: isMcap(m.resolver.kind) } : null, video: m.video || undefined,
     mine: mine ? { value: mine.value, updates: segments(m, uid).length - 1, points: m.status === 'resolved' ? pointsFor(m, uid) : undefined } : null,
   };
@@ -217,6 +228,9 @@ function statsOf(id, month) {
   const dayKey = (t) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
   let t = Date.now(); if (!days.has(dayKey(t))) t -= 86400_000; // today not yet played: streak still alive from yesterday
   while (days.has(dayKey(t))) { out.dayStreak++; t -= 86400_000; }
+  // best day streak ever (badges stay once earned)
+  let bestDay = 0; { const sorted = [...days].sort(); let run = 0, prev = null; for (const d of sorted) { const cur = Date.parse(d + 'T12:00:00Z'); run = prev !== null && cur - prev <= 86400_000 + 3600_000 ? run + 1 : 1; prev = cur; bestDay = Math.max(bestDay, run); } }
+  out.bestDayStreak = bestDay;
   const todayK = dayKey(Date.now()); const todayLog = mine.filter((e) => dayKey(e.at) === todayK);
   const firstSeen = new Set(); const todayCalls = new Set(), todayCats = new Set(); let todayUpd = 0;
   for (const e of mine) { const m = db.markets.find((x) => x.id === e.market); if (dayKey(e.at) === todayK) { if (firstSeen.has(e.market)) todayUpd++; else todayCalls.add(e.market); if (m) todayCats.add(categoryOf(m)); } firstSeen.add(e.market); }
@@ -252,7 +266,10 @@ function statsOf(id, month) {
   if (early >= 1) B('early', '🌅 Early Bird', 'First caller on a question and right');
   if (created.some((m) => Object.keys(db.tips[m.id] || {}).length >= 10)) B('host', '🎤 Crowd Puller', 'Asked a question with 10+ callers');
   if (out.settled >= 10 && out.accuracy >= 70) B('sharp', '🧠 Sharp Mind', '70 %+ right over 10+ settled calls');
-  if (out.dayStreak >= 7) B('daily', '📅 Daily Caller', 'Made or updated a call 7 days in a row');
+  if (bestDay >= 3) B('daily3', '✨ 3-Day Streak', 'Called 3 days in a row');
+  if (bestDay >= 14) B('daily14', '🌙 Two Weeks Strong', 'Called 14 days in a row');
+  if (bestDay >= 30) B('daily30', '📆 Month of Calls', 'Called 30 days in a row');
+  if (bestDay >= 7) B('daily', '📅 Daily Caller', 'Made or updated a call 7 days in a row');
   if (out.updates >= 5) B('updater', '🔁 Updater', 'Updated calls 5 times: good forecasters change their mind');
   if (botBeat >= 5) B('botbeater', '🤖 Beat the Bot', 'Scored more than the dOckie Bot on 5 questions');
   out.botBeat = botBeat;
@@ -286,6 +303,12 @@ function leagueOf(id, month = monthKey(new Date().toISOString())) {
   const t = leagueTable(month);
   if (t.size < LEAGUE_MIN) return { active: false, name: 'Open', needed: LEAGUE_MIN - t.size };
   return { active: true, name: t.map.get(id) || 'Bronze' };
+}
+
+/** Share of this month's prize pot: proportional to points squared among qualified callers with positive points (like Metaculus). */
+function monthShare(id) {
+  const pool = leaderboard('month').filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
+  const me = pool.find((r) => r.id === id); return sum && me ? Math.round((1000 * me.points ** 2) / sum) / 10 : 0;
 }
 
 /** A caller's month in one picture: place, points, accuracy, league. */
@@ -406,13 +429,13 @@ function lastDayOfMonth(minDays) {
   const n = new Date(Date.now() + minDays * 86400_000);
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 0, 19, 0, 0)); // last day, 20:00 CET
 }
-function addSeries(m) { db.markets.push({ status: 'open', createdAt: new Date().toISOString(), ...m }); save(); }
+function addSeries(m) { if (db.markets.some((x) => x.id === m.id)) return; db.markets.push({ status: 'open', createdAt: new Date().toISOString(), ...m }); save(); }
 function endOfYear(minDays) {
   const n = new Date(Date.now() + minDays * 86400_000);
   return new Date(Date.UTC(n.getUTCFullYear(), 11, 31, 19, 0, 0)); // 31 Dec, 20:00 CET
 }
 async function recurring() {
-  const openSeries = (k) => db.markets.some((m) => m.series === k && m.status === 'open');
+  const openSeries = (k) => db.markets.some((m) => m.series === k && (k.startsWith('yt-') ? m.status === 'open' && !m.video : isOpen(m)));
   const cap = { XCB: async () => { const v = await live('xcb'); return v === null ? null : v * supply().xcb; }, CTN: async () => { const v = await live('ctn'); return v === null ? null : v * supply().ctn; } };
   // weekly (Sunday 20:00, calls close Thursday)
   const wk = nextSunday(4), wkClose = new Date(wk.getTime() - 3 * 86400_000).toISOString(), wkDay = berlinDay(wk), wkId = wk.toISOString().slice(0, 10);
@@ -424,6 +447,7 @@ async function recurring() {
   // daily (tomorrow 20:00, calls close 8 h before)
   const dd = new Date(Date.now() + 20 * 3600_000); dd.setUTCHours(19, 0, 0, 0); if (dd.getTime() < Date.now() + 20 * 3600_000) dd.setUTCDate(dd.getUTCDate() + 1);
   if (!openSeries('d-xcb-up')) { const now = await live('xcb'); if (now) addSeries({ id: 'd-xcb-up-' + dd.toISOString().slice(0, 10), series: 'd-xcb-up', type: 'yesno', question: `Daily: will 1 XCB cost at least ${fmtUsd(now)} on ${berlinDay(dd)}, 20:00?`, detail: `Quick daily call: XCB price on ${PING}, vs. the price when this question opened. A new one opens every day.`, closesAt: new Date(dd.getTime() - 8 * 3600_000).toISOString(), resolvesAt: dd.toISOString(), resolver: { kind: 'xcb_price_at_least', n: now } }); }
+  if (!openSeries('d-ctn-up')) { const now = await live('ctn'); if (now) addSeries({ id: 'd-ctn-up-' + dd.toISOString().slice(0, 10), series: 'd-ctn-up', type: 'yesno', question: `Daily: will 1 CTN cost at least ${fmtUsd(now)} on ${berlinDay(dd)}, 20:00?`, detail: `Quick daily call: CTN price on ${PING}, vs. the price when this question opened. A new one opens every day.`, closesAt: new Date(dd.getTime() - 8 * 3600_000).toISOString(), resolvesAt: dd.toISOString(), resolver: { kind: 'ctn_price_at_least', n: now } }); }
   // market caps: end of week, end of month, end of year
   const mo = lastDayOfMonth(9), moClose = new Date(mo.getTime() - 7 * 86400_000).toISOString(), moName = berlinDay(mo, { month: 'long', year: 'numeric' }), moId = mo.toISOString().slice(0, 7);
   let yr = endOfYear(10); if (yr.getTime() === mo.getTime()) yr = endOfYear(40); // December: month end = year end, so ask about next year
@@ -540,6 +564,7 @@ export async function handleOracle(req, res, url) {
       let rows = leaderboard(period, month).map((r) => ({ ...r, league: leagueOf(r.id, month).name }));
       const lg = url.searchParams.get('league');
       if (lg && LEAGUES.includes(lg)) rows = rows.filter((r) => r.league === lg).map((r, i) => ({ ...r, place: i + 1 }));
+      if (period === 'month') { const pool = rows.filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0); rows = rows.map((r) => ({ ...r, share: sum && r.eligible && r.points > 0 ? Math.round((1000 * r.points ** 2) / sum) / 10 : 0 })); }
       const lt = leagueTable(month);
       const botRes = db.markets.filter((m) => m.status === 'resolved' && typeof m.botScore === 'number' && (period !== 'month' || monthKey(m.resolvesAt) === month));
       const botRight = botRes.filter((m) => { const v = m.bot[m.bot.length - 1][1]; return m.type === 'yesno' ? (v > 50) === !!m.outcome : m.botScore >= 50; }).length;
@@ -594,7 +619,7 @@ export async function handleOracle(req, res, url) {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
-      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), ...st }); return true;
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
