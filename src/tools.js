@@ -9,6 +9,7 @@ import {
 import { explainTx, recentActivity } from './explain.js';
 import { resolveRecipient } from './names.js';
 import { aiCode } from './quest.js';
+import { openQuestions } from './oracle.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId, PUBLIC_BASE } from './callbacks.js';
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
@@ -188,6 +189,14 @@ export function registerTools(server) {
     if (blk) out.time = new Date(hexToNum(blk.timestamp) * 1000).toISOString();
     return ok({ summary: ex.summary, ...out, events: ex.events.length ? ex.events : undefined });
   }));
+
+  server.registerTool('callout_questions', {
+    title: 'CalloutCore open questions',
+    description: 'Lists the open questions on CalloutCore (dockie.coredrop.fun/callout), the free prediction game about Core Blockchain. '
+      + 'Calls are made by the user on that page after CorePass login; you can help them think a question through, but do not place calls for them.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async () => ok({ questions: openQuestions(), howToPlay: 'Log in with CorePass on https://dockie.coredrop.fun/callout/ and make your call. Points are averaged over the time a question is open, so early, right and updated calls score best.' })));
 
   server.registerTool('core_quest_code', {
     title: 'Core License quest code',

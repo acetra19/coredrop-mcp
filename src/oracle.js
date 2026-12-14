@@ -103,6 +103,55 @@ function score(m, value, allTips) {
   return rank < Math.ceil(n / 2) ? Math.max(10, Math.round(100 * (1 - rank / Math.ceil(n / 2)))) : 0;
 }
 
+const brierBase = (p, o) => 400 * (0.25 - (p / 100 - (o ? 1 : 0)) ** 2);
+
+/** A caller's call history on one question (from the log), oldest first. */
+function segments(m, uid) {
+  const seg = db.log.filter((e) => e.market === m.id && e.who === uid).map((e) => ({ at: Date.parse(e.at), value: e.value }));
+  if (!seg.length && db.tips[m.id]?.[uid]) seg.push({ at: Date.parse(db.tips[m.id][uid].at), value: db.tips[m.id][uid].value });
+  return seg;
+}
+
+/**
+ * Points are averaged over the whole time a question was open (like Metaculus): before your first call you sit at
+ * a coin flip (0 points), so early, right and updated calls earn the most and copying the crowd at the end earns little.
+ */
+function pointsFor(m, uid) {
+  if (m.scores && uid in m.scores) return m.scores[uid];
+  const start = Date.parse(m.createdAt), end = Math.min(Date.parse(m.closesAt), Date.parse(m.resolvedAt || m.closesAt));
+  const total = Math.max(1, end - start);
+  const seg = segments(m, uid);
+  if (!seg.length) return 0;
+  if (m.type === 'yesno') {
+    let sum = 0;
+    seg.forEach((x, i) => { const a = Math.max(start, Math.min(end, x.at)); const b = i + 1 < seg.length ? Math.max(start, Math.min(end, seg[i + 1].at)) : end; sum += brierBase(x.value, m.outcome) * Math.max(0, b - a); });
+    return Math.round(sum / total);
+  }
+  const all = Object.values(db.tips[m.id] || {}).map((x) => x.value);
+  const coverage = Math.max(0, end - Math.max(start, Math.min(end, seg[0].at))) / total;
+  return Math.round(score(m, db.tips[m.id][uid].value, all) * (0.5 + 0.5 * coverage)); // numbers: closeness counts most, being early adds up to 2x
+}
+
+/** Freeze everyone's points when a question settles. */
+function settle(m) {
+  m.scores = {};
+  for (const uid of Object.keys(db.tips[m.id] || {})) m.scores[uid] = pointsFor(m, uid);
+  const c = crowd(m); m.crowdFinal = m.type === 'yesno' ? c.yes : c.median;
+}
+
+/** How the crowd moved over time (from the log), for the little chart. */
+function crowdSeries(m) {
+  const latest = {}; const out = [];
+  for (const e of db.log) {
+    if (e.market !== m.id) continue;
+    latest[e.who] = e.value;
+    const v = Object.values(latest);
+    out.push([Date.parse(e.at), m.type === 'yesno' ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]]);
+  }
+  if (out.length <= 40) return out;
+  const step = out.length / 40; return Array.from({ length: 40 }, (_, i) => out[Math.floor(i * step)]).concat([out[out.length - 1]]);
+}
+
 function crowd(m) {
   const t = Object.values(db.tips[m.id] || {}).map((x) => x.value);
   if (!t.length) return { tips: 0 };
@@ -113,33 +162,40 @@ function crowd(m) {
 
 function pub(m, uid) {
   const mine = uid ? db.tips[m.id]?.[uid] : null;
-  const allValues = Object.values(db.tips[m.id] || {}).map((x) => x.value);
   return {
     id: m.id, type: m.type, unit: m.unit, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
     status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : 'closed', auto: m.resolver?.kind !== 'manual',
-    outcome: m.status === 'resolved' ? m.outcome : undefined, crowd: crowd(m), by: m.by ? profileOf(m.by).name : 'CalloutCore',
-    mine: mine ? { value: mine.value, points: m.status === 'resolved' ? score(m, mine.value, allValues) : undefined } : null,
+    outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
+    ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: crowd(m), history: crowdSeries(m) }),
+    mine: mine ? { value: mine.value, updates: segments(m, uid).length - 1, points: m.status === 'resolved' ? pointsFor(m, uid) : undefined } : null,
   };
 }
 
 const RANKS = [[0, 'Rookie'], [100, 'Caller'], [300, 'Sharp'], [700, 'Prophet'], [1500, 'Oracle']];
 const rankOf = (pts) => (RANKS.filter(([min]) => pts >= min).pop() || RANKS[0])[1];
 const monthKey = (iso) => String(iso).slice(0, 7);
+export const MIN_SETTLED = 3; // settled calls in a month to qualify for the monthly prize
 
 /** Everything about one caller, computed from settled questions. */
 function statsOf(id, month) {
-  const out = { points: 0, monthPoints: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, badges: [], history: [] };
+  const out = { points: 0, monthPoints: 0, monthSettled: 0, vsCrowd: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, updates: 0, dayStreak: 0, badges: [], history: [] };
+  const mine = db.log.filter((e) => e.who === id);
+  const seen = new Set(); for (const e of mine) { if (seen.has(e.market)) out.updates++; seen.add(e.market); }
+  const days = new Set(mine.map((e) => new Date(e.at).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' })));
+  const dayKey = (t) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
+  let t = Date.now(); if (!days.has(dayKey(t))) t -= 86400_000; // today not yet played: streak still alive from yesterday
+  while (days.has(dayKey(t))) { out.dayStreak++; t -= 86400_000; }
   const created = db.markets.filter((m) => m.by === id);
   const resolved = db.markets.filter((m) => m.status === 'resolved').sort((a, b) => Date.parse(a.resolvedAt) - Date.parse(b.resolvedAt));
   for (const m of db.markets) if (db.tips[m.id]?.[id]) out.calls++;
   let bold = false, contrarian = false, early = 0;
   for (const m of resolved) {
     const t = db.tips[m.id]?.[id]; if (!t) continue;
-    const all = Object.values(db.tips[m.id]).map((x) => x.value);
-    const pts = score(m, t.value, all);
+    const pts = pointsFor(m, id);
     const right = m.type === 'yesno' ? (t.value > 50) === !!m.outcome && t.value !== 50 : pts >= 50;
     out.points += pts; out.settled++;
-    if (monthKey(m.resolvedAt) === month) out.monthPoints += pts;
+    if (m.type === 'yesno' && typeof m.crowdFinal === 'number') out.vsCrowd += Math.round(brierBase(t.value, m.outcome) - brierBase(m.crowdFinal, m.outcome));
+    if (monthKey(m.resolvedAt) === month) { out.monthPoints += pts; out.monthSettled++; }
     if (right) { out.right++; out.streak++; out.bestStreak = Math.max(out.bestStreak, out.streak); } else out.streak = 0;
     if (right && m.type === 'yesno' && (t.value >= 90 || t.value <= 10)) bold = true;
     if (right && m.type === 'yesno' && typeof t.crowdBefore === 'number' && ((m.outcome && t.crowdBefore < 35) || (!m.outcome && t.crowdBefore > 65))) contrarian = true;
@@ -159,13 +215,17 @@ function statsOf(id, month) {
   if (early >= 1) B('early', '🌅 Early Bird', 'First caller on a question and right');
   if (created.some((m) => Object.keys(db.tips[m.id] || {}).length >= 10)) B('host', '🎤 Crowd Puller', 'Asked a question with 10+ callers');
   if (out.settled >= 10 && out.accuracy >= 70) B('sharp', '🧠 Sharp Mind', '70 %+ right over 10+ settled calls');
+  if (out.dayStreak >= 7) B('daily', '📅 Daily Caller', 'Made or updated a call 7 days in a row');
+  if (out.updates >= 5) B('updater', '🔁 Updater', 'Updated calls 5 times: good forecasters change their mind');
+  if (out.settled >= 5 && out.vsCrowd > 0) B('crowdbeater', '🏆 Beats the Crowd', 'Better than the crowd average over 5+ settled calls');
+  out.eligible = out.monthSettled >= MIN_SETTLED && (KYC_MODE !== 'required' || db.cert[id]?.ok === true);
   return out;
 }
 
 function leaderboard(period) {
   const month = monthKey(new Date().toISOString());
   const ids = new Set(); for (const m of db.markets) for (const id of Object.keys(db.tips[m.id] || {})) ids.add(id);
-  return [...ids].map((id) => { const st = statsOf(id, month); return { id, ...profileOf(id), points: period === 'month' ? st.monthPoints : st.points, settled: st.settled, accuracy: st.accuracy, streak: st.streak, rank: st.rank, badges: st.badges.length }; })
+  return [...ids].map((id) => { const st = statsOf(id, month); return { id, ...profileOf(id), points: period === 'month' ? st.monthPoints : st.points, settled: st.settled, accuracy: st.accuracy, streak: st.streak, dayStreak: st.dayStreak, vsCrowd: st.vsCrowd, eligible: st.eligible, rank: st.rank, badges: st.badges.length }; })
     .filter((r) => r.settled > 0 || period !== 'month')
     .sort((a, b) => b.points - a.points || (b.accuracy ?? -1) - (a.accuracy ?? -1)).slice(0, 100)
     .map((r, i) => ({ place: i + 1, ...r }));
@@ -175,13 +235,12 @@ function compare(a, b) {
   const month = monthKey(new Date().toISOString());
   const sa = statsOf(a, month), sb = statsOf(b, month);
   const shared = db.markets.filter((m) => db.tips[m.id]?.[a] && db.tips[m.id]?.[b]).map((m) => {
-    const all = Object.values(db.tips[m.id]).map((x) => x.value);
     const r = { id: m.id, question: m.question, type: m.type, unit: m.unit, status: m.status, a: db.tips[m.id][a].value, b: db.tips[m.id][b].value };
-    if (m.status === 'resolved') { r.outcome = m.outcome; r.aPoints = score(m, r.a, all); r.bPoints = score(m, r.b, all); }
+    if (m.status === 'resolved') { r.outcome = m.outcome; r.aPoints = pointsFor(m, a); r.bPoints = pointsFor(m, b); }
     return r;
   });
   const wins = shared.filter((x) => x.aPoints !== undefined).reduce((w, x) => { if (x.aPoints > x.bPoints) w.a++; else if (x.bPoints > x.aPoints) w.b++; else w.tie++; return w; }, { a: 0, b: 0, tie: 0 });
-  const pick = (st) => ({ points: st.points, monthPoints: st.monthPoints, accuracy: st.accuracy, settled: st.settled, calls: st.calls, bestStreak: st.bestStreak, rank: st.rank, badges: st.badges });
+  const pick = (st) => ({ vsCrowd: st.vsCrowd, dayStreak: st.dayStreak, points: st.points, monthPoints: st.monthPoints, accuracy: st.accuracy, settled: st.settled, calls: st.calls, bestStreak: st.bestStreak, rank: st.rank, badges: st.badges });
   return { a: { id: a, ...profileOf(a), ...pick(sa) }, b: { id: b, ...profileOf(b), ...pick(sb) }, headToHead: wins, shared };
 }
 
@@ -229,11 +288,42 @@ async function autoResolve() {
     if (v === null) continue; // source unavailable: retry next minute
     m.outcome = m.type === 'yesno' ? (r.kind === 'token_listed' ? !!v : v >= r.n) : v;
     m.measured = v;
-    m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); save();
+    m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); settle(m); save();
     console.log('[callout] auto-resolved', m.id, m.outcome);
   }
 }
 setInterval(() => autoResolve().catch((e) => console.log('[callout]', e.message)), 60_000).unref();
+
+// ---------- recurring questions: always something fresh to call, nobody has to create it ----------
+function nextSunday(minDays) {
+  const d = new Date(Date.now() + minDays * 86400_000);
+  d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7)); d.setUTCHours(19, 0, 0, 0); // Sunday 20:00 CET
+  return d;
+}
+async function recurring() {
+  const openSeries = (k) => db.markets.some((m) => m.series === k && isOpen(m));
+  const when = nextSunday(4);
+  const close = new Date(when.getTime() - 3 * 86400_000).toISOString(); // calls close Thursday evening
+  const day = when.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Berlin' });
+  if (!openSeries('wk-xcb')) {
+    db.markets.push({ id: 'wk-xcb-' + when.toISOString().slice(0, 10), series: 'wk-xcb', type: 'number', unit: 'USD', question: `Weekly: what will 1 XCB cost in USD on ${day}, 20:00?`, detail: 'XCB price on CoinGecko at the settle time. Closest call wins. A new weekly question opens every week.', closesAt: close, resolvesAt: when.toISOString(), resolver: { kind: 'xcb_price' }, status: 'open', createdAt: new Date().toISOString() });
+    save();
+  }
+  if (!openSeries('wk-xcb-up')) {
+    const now = await xcbPrice().catch(() => null);
+    if (now) {
+      db.markets.push({ id: 'wk-xcb-up-' + when.toISOString().slice(0, 10), series: 'wk-xcb-up', type: 'yesno', question: `Weekly: will 1 XCB cost at least ${fmtUsd(now)} (today's price) on ${day}, 20:00?`, detail: 'Up or down? XCB price on CoinGecko at the settle time vs. the price when this question opened.', closesAt: close, resolvesAt: when.toISOString(), resolver: { kind: 'xcb_price_at_least', n: now }, status: 'open', createdAt: new Date().toISOString() });
+      save();
+    }
+  }
+}
+setTimeout(() => recurring().catch(() => {}), 5000).unref();
+setInterval(() => recurring().catch(() => {}), 30 * 60_000).unref();
+
+/** Open questions for the MCP (crowd numbers stay hidden so AI answers do not herd callers). */
+export function openQuestions() {
+  return db.markets.filter(isOpen).map((m) => ({ id: m.id, question: m.question, type: m.type === 'yesno' ? 'probability 1-99 % yes' : 'number' + (m.unit ? ' (' + m.unit + ')' : ''), detail: m.detail, closes: m.closesAt, settles: m.resolvesAt, callers: crowd(m).tips, link: 'https://dockie.coredrop.fun/callout/' }));
+}
 
 // ---------- http ----------
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -360,7 +450,7 @@ export async function handleOracle(req, res, url) {
         const m = db.markets.find((x) => x.id === b.market);
         if (!m) throw new Error('Unknown question');
         m.outcome = m.type === 'yesno' ? !!b.outcome : Number(b.outcome);
-        m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); save();
+        m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); m.scores = null; settle(m); save();
         json(res, 200, { ok: true, market: pub(m) }); return true;
       }
       if (p === '/callout/api/admin/void') {
