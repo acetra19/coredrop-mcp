@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+// Secrets (e.g. WALL_ADMIN_TOKEN) from .env next to package.json, if present. Imports run first, so only values read at request time belong here.
+try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* no .env */ }
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { registerTools, SERVER_INFO, INSTRUCTIONS } from './tools.js';
@@ -11,6 +13,7 @@ import { registerPrompts } from './prompts.js';
 import { registerSafetyTools } from './safety.js';
 import { recordCallback, lookup, isRequestId } from './callbacks.js';
 import { handleTip } from './tip.js';
+import { handleWall } from './wall.js';
 
 const PORT = Number(process.env.PORT || 3480);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -99,6 +102,10 @@ const srv = http.createServer(async (req, res) => {
     const id = url.searchParams.get('req');
     const e = isRequestId(id) ? lookup(id) : null;
     return send(res, 200, e ? { ok: true, txHash: e.txHash, coreID: e.coreID, calledBack: !!e.calledBackAt } : { ok: false });
+  }
+  if (url.pathname.startsWith('/wall')) {
+    if (url.pathname.startsWith('/wall/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleWall(req, res, url)) return;
   }
   if (url.pathname.startsWith('/tip')) {
     if (url.pathname.startsWith('/tip/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
