@@ -15,6 +15,7 @@ import { recordCallback, lookup, isRequestId } from './callbacks.js';
 import { handleTip } from './tip.js';
 import { handleWall } from './wall.js';
 import { handleQuest } from './quest.js';
+import { handleOracle } from './oracle.js';
 
 const PORT = Number(process.env.PORT || 3480);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -103,6 +104,10 @@ const srv = http.createServer(async (req, res) => {
     const id = url.searchParams.get('req');
     const e = isRequestId(id) ? lookup(id) : null;
     return send(res, 200, e ? { ok: true, txHash: e.txHash, coreID: e.coreID, calledBack: !!e.calledBackAt } : { ok: false });
+  }
+  if (url.pathname.startsWith('/callout')) {
+    if (url.pathname.startsWith('/callout/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleOracle(req, res, url)) return;
   }
   if (url.pathname.startsWith('/quest')) {
     if ((url.pathname.startsWith('/quest/api/') || url.pathname === '/quest/login-callback') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });

@@ -51,7 +51,7 @@ export function adminOk(token) {
 }
 
 let burnCache = { at: 0, total: '0' };
-async function totalBurned() {
+export async function totalBurned() {
   if (Date.now() - burnCache.at < 60_000) return burnCache.total;
   try {
     const logs = await rpc('xcb_getLogs', [{ fromBlock: '0x0', toBlock: 'latest', address: DOCKIE, topics: [TOPIC_TRANSFER, null, '0x' + BURN.padStart(64, '0')] }]);
@@ -148,3 +148,6 @@ export async function handleWall(req, res, url) {
   } catch (e) { json(res, 400, { error: String(e?.message || e) }); return true; }
   return false;
 }
+
+/** Number of visible posts on the wall (used by the Core Oracle). */
+export const wallPostCount = () => posts.filter((x) => !x.hidden).length;

@@ -1,0 +1,374 @@
+// CalloutCore: free predictions about Core (no stake = no betting). Login shared with the Core License.
+// Yes/no questions are answered as a probability (Brier score vs. a coin flip), number questions by closest guess.
+// Some questions resolve themselves from chain data; the rest are resolved by the admin.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import { authUser } from './quest.js';
+import { adminOk, totalBurned, wallPostCount } from './wall.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DATA = process.env.ORACLE_DATA || path.join(HERE, '..', 'data', 'oracle.json');
+
+// Starting questions (created once; later ones via the admin API).
+const SEED = [
+  { id: 'listing-jan', type: 'yesno', question: 'Will dOckie be listed in the official Core token registry by 31 January 2027?',
+    detail: 'Resolves YES if dOckie appears in the bchainhub well-known token list by 31 Jan 2027, 23:59 CET.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'token_listed', address: 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6' } },
+  { id: 'burn-silvester', type: 'number', unit: 'dOckie', question: 'How much dOckie will be burned on the dOckie Wall by New Year?',
+    detail: 'Total dOckie sent to the burn address, as shown on the wall, at 31 Dec 2026, 23:59 CET. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'burn_total' } },
+  { id: 'wall-10', type: 'yesno', question: 'Will the dOckie Wall have at least 10 posts by New Year?',
+    detail: 'Counts visible posts at 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'wall_posts_at_least', n: 10 } },
+  { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
+    detail: 'XCB price on CoinGecko at 31 Jan 2027, 23:59 CET. Closest guess wins.', closesAt: '2027-01-17T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'xcb_price' } },
+];
+
+let db = { markets: [], tips: {}, profiles: {}, log: [], cert: {} }; // tips[marketId][coreId] = { value, at, crowdBefore, first }
+try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { /* fresh */ }
+for (const s of SEED) if (!db.markets.some((m) => m.id === s.id)) db.markets.push({ ...s, status: 'open', createdAt: new Date().toISOString() });
+const save = () => { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', JSON.stringify(db)); fs.renameSync(DATA + '.tmp', DATA); };
+save();
+
+const isOpen = (m) => m.status === 'open' && Date.now() < Date.parse(m.closesAt);
+
+// ---------- certified accounts (CorePass Connector: is an ID document verified? yes/no only, no personal data) ----------
+const CP_KEY = process.env.COREPASS_API_KEY || '';
+export const KYC_MODE = CP_KEY ? 'required' : 'preview'; // preview: open beta until the API key is set
+const DOC_FIELDS = ['IDCARD_DOCUMENT_NUMBER', 'PASSPORT_DOCUMENT_NUMBER', 'RESIDENCE_PERMIT_DOCUMENT_NUMBER', 'DRIVER_LICENSE_DOCUMENT_NUMBER'];
+async function certified(id) {
+  if (!CP_KEY) return null;
+  const c = db.cert[id];
+  if (c && Date.now() - c.at < (c.ok ? 7 : 1) * 86400_000) return c.ok;
+  const q = new URLSearchParams({ user: id }); for (const f of DOC_FIELDS) q.append('items', f);
+  const r = await fetch('https://auth.corepass.net/api/v1/blockchain/verified?' + q, { headers: { authorization: CP_KEY }, signal: AbortSignal.timeout(10000) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.success) throw new Error('Verification service unavailable, try again in a minute.');
+  const ok = (j.data?.verifiedItems || []).some((f) => DOC_FIELDS.includes(f));
+  db.cert[id] = { ok, at: Date.now() }; save();
+  return ok;
+}
+async function requireCertified(u) {
+  if (KYC_MODE !== 'required') return;
+  if (!(await certified(u.id))) throw new Error('CalloutCore is for verified CorePass accounts. Complete the identity verification (ID card, passport, residence permit or driver license) in your CorePass app, then try again.');
+}
+
+// ---------- profiles ----------
+export const AVATARS = ['🐕', '🦊', '🐺', '🐱', '🦁', '🐯', '🐸', '🐼', '🦉', '🐙', '🦄', '🐲', '🤖', '👽', '💎', '🚀', '🔮', '⚡', '🎯', '🧠'];
+export const COLORS = ['#facc15', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#6366f1', '#0ea5e9', '#14b8a6', '#22c55e', '#64748b'];
+const RESERVED = /^(admin|mod|moderator|coredrop|dockie|core|corepass|official|support|callout|calloutcore|team|system)$/i;
+const short = (id) => id.slice(0, 6) + '…' + id.slice(-4);
+function profileOf(id) {
+  const p = db.profiles[id] || {};
+  return { name: p.name || short(id), named: !!p.name, avatar: AVATARS[p.avatar ?? (parseInt(id.slice(-2), 16) % AVATARS.length)], color: COLORS[p.color ?? (parseInt(id.slice(-4, -2), 16) % COLORS.length)], verified: db.cert[id]?.ok === true };
+}
+function setProfile(id, b) {
+  const p = db.profiles[id] ||= {};
+  if (b.name !== undefined) {
+    const n = String(b.name).trim();
+    if (!/^[A-Za-z0-9_.-]{3,20}$/.test(n)) throw new Error('Name: 3–20 characters, letters, numbers, _ . -');
+    if (RESERVED.test(n)) throw new Error('That name is reserved.');
+    const taken = Object.entries(db.profiles).some(([k, v]) => k !== id && v.name?.toLowerCase() === n.toLowerCase());
+    if (taken) throw new Error('That name is taken.');
+    if (p.name !== n && p.renamedAt && Date.now() - Date.parse(p.renamedAt) < 7 * 86400_000) throw new Error('You can change your name once a week.');
+    if (p.name !== n) { p.name = n; p.renamedAt = new Date().toISOString(); }
+  }
+  if (b.avatar !== undefined) { const a = Number(b.avatar); if (!(a >= 0 && a < AVATARS.length)) throw new Error('Unknown avatar'); p.avatar = a; }
+  if (b.color !== undefined) { const c = Number(b.color); if (!(c >= 0 && c < COLORS.length)) throw new Error('Unknown color'); p.color = c; }
+  save();
+}
+const findUser = (key) => {
+  const k = String(key || '').toLowerCase();
+  if (/^cb[0-9a-f]{42}$/.test(k)) return k;
+  return Object.entries(db.profiles).find(([, v]) => v.name?.toLowerCase() === k)?.[0] || null;
+};
+
+// ---------- tamper-evident call log (hash chain; the head gets anchored on Core) ----------
+function logCall(entry) {
+  const prev = db.log.length ? db.log[db.log.length - 1].hash : '0'.repeat(64);
+  const rec = { i: db.log.length, ...entry, prev };
+  rec.hash = crypto.createHash('sha256').update(JSON.stringify(rec)).digest('hex');
+  db.log.push(rec);
+  return rec;
+}
+
+// ---------- scoring ----------
+/** Points for one tip on a resolved market. Yes/no: Brier vs. coin flip, +100 perfect, 0 for 50 %, -300 fully wrong. */
+function score(m, value, allTips) {
+  if (m.type === 'yesno') { const o = m.outcome ? 1 : 0; const p = value / 100; return Math.round(400 * (0.25 - (p - o) ** 2)); }
+  // number: rank by distance; best 100, then down to 10 for the rest of the top half, 0 below
+  const dists = allTips.map((t) => Math.abs(t - m.outcome)).sort((a, b) => a - b);
+  const rank = dists.indexOf(Math.abs(value - m.outcome));
+  const n = dists.length;
+  if (rank === 0) return 100;
+  return rank < Math.ceil(n / 2) ? Math.max(10, Math.round(100 * (1 - rank / Math.ceil(n / 2)))) : 0;
+}
+
+function crowd(m) {
+  const t = Object.values(db.tips[m.id] || {}).map((x) => x.value);
+  if (!t.length) return { tips: 0 };
+  if (m.type === 'yesno') return { tips: t.length, yes: Math.round(t.reduce((s, v) => s + v, 0) / t.length) };
+  const s = [...t].sort((a, b) => a - b);
+  return { tips: t.length, median: s[Math.floor(s.length / 2)] };
+}
+
+function pub(m, uid) {
+  const mine = uid ? db.tips[m.id]?.[uid] : null;
+  const allValues = Object.values(db.tips[m.id] || {}).map((x) => x.value);
+  return {
+    id: m.id, type: m.type, unit: m.unit, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
+    status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : 'closed', auto: m.resolver?.kind !== 'manual',
+    outcome: m.status === 'resolved' ? m.outcome : undefined, crowd: crowd(m), by: m.by ? profileOf(m.by).name : 'CalloutCore',
+    mine: mine ? { value: mine.value, points: m.status === 'resolved' ? score(m, mine.value, allValues) : undefined } : null,
+  };
+}
+
+const RANKS = [[0, 'Rookie'], [100, 'Caller'], [300, 'Sharp'], [700, 'Prophet'], [1500, 'Oracle']];
+const rankOf = (pts) => (RANKS.filter(([min]) => pts >= min).pop() || RANKS[0])[1];
+const monthKey = (iso) => String(iso).slice(0, 7);
+
+/** Everything about one caller, computed from settled questions. */
+function statsOf(id, month) {
+  const out = { points: 0, monthPoints: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, badges: [], history: [] };
+  const created = db.markets.filter((m) => m.by === id);
+  const resolved = db.markets.filter((m) => m.status === 'resolved').sort((a, b) => Date.parse(a.resolvedAt) - Date.parse(b.resolvedAt));
+  for (const m of db.markets) if (db.tips[m.id]?.[id]) out.calls++;
+  let bold = false, contrarian = false, early = 0;
+  for (const m of resolved) {
+    const t = db.tips[m.id]?.[id]; if (!t) continue;
+    const all = Object.values(db.tips[m.id]).map((x) => x.value);
+    const pts = score(m, t.value, all);
+    const right = m.type === 'yesno' ? (t.value > 50) === !!m.outcome && t.value !== 50 : pts >= 50;
+    out.points += pts; out.settled++;
+    if (monthKey(m.resolvedAt) === month) out.monthPoints += pts;
+    if (right) { out.right++; out.streak++; out.bestStreak = Math.max(out.bestStreak, out.streak); } else out.streak = 0;
+    if (right && m.type === 'yesno' && (t.value >= 90 || t.value <= 10)) bold = true;
+    if (right && m.type === 'yesno' && typeof t.crowdBefore === 'number' && ((m.outcome && t.crowdBefore < 35) || (!m.outcome && t.crowdBefore > 65))) contrarian = true;
+    if (right && t.first) early++;
+    out.history.push({ id: m.id, question: m.question, type: m.type, unit: m.unit, call: t.value, outcome: m.outcome, points: pts, right, at: m.resolvedAt });
+  }
+  out.history.reverse();
+  out.accuracy = out.settled ? Math.round((100 * out.right) / out.settled) : null;
+  out.rank = rankOf(out.points);
+  const B = (id_, name, desc) => out.badges.push({ id: id_, name, desc });
+  if (out.calls >= 1) B('first', '🎙️ First Call', 'Made a first call');
+  if (out.calls >= 10) B('regular', '📣 Regular', '10 calls made');
+  if (out.bestStreak >= 3) B('hot', '🔥 Hot Hand', '3 right calls in a row');
+  if (out.bestStreak >= 7) B('unstoppable', '☄️ Unstoppable', '7 right calls in a row');
+  if (bold) B('bold', '🎯 Bold & Right', 'Called 90 %+ (or 10 %-) and was right');
+  if (contrarian) B('contrarian', '🦅 Contrarian', 'Right against a clear crowd');
+  if (early >= 1) B('early', '🌅 Early Bird', 'First caller on a question and right');
+  if (created.some((m) => Object.keys(db.tips[m.id] || {}).length >= 10)) B('host', '🎤 Crowd Puller', 'Asked a question with 10+ callers');
+  if (out.settled >= 10 && out.accuracy >= 70) B('sharp', '🧠 Sharp Mind', '70 %+ right over 10+ settled calls');
+  return out;
+}
+
+function leaderboard(period) {
+  const month = monthKey(new Date().toISOString());
+  const ids = new Set(); for (const m of db.markets) for (const id of Object.keys(db.tips[m.id] || {})) ids.add(id);
+  return [...ids].map((id) => { const st = statsOf(id, month); return { id, ...profileOf(id), points: period === 'month' ? st.monthPoints : st.points, settled: st.settled, accuracy: st.accuracy, streak: st.streak, rank: st.rank, badges: st.badges.length }; })
+    .filter((r) => r.settled > 0 || period !== 'month')
+    .sort((a, b) => b.points - a.points || (b.accuracy ?? -1) - (a.accuracy ?? -1)).slice(0, 100)
+    .map((r, i) => ({ place: i + 1, ...r }));
+}
+
+function compare(a, b) {
+  const month = monthKey(new Date().toISOString());
+  const sa = statsOf(a, month), sb = statsOf(b, month);
+  const shared = db.markets.filter((m) => db.tips[m.id]?.[a] && db.tips[m.id]?.[b]).map((m) => {
+    const all = Object.values(db.tips[m.id]).map((x) => x.value);
+    const r = { id: m.id, question: m.question, type: m.type, unit: m.unit, status: m.status, a: db.tips[m.id][a].value, b: db.tips[m.id][b].value };
+    if (m.status === 'resolved') { r.outcome = m.outcome; r.aPoints = score(m, r.a, all); r.bPoints = score(m, r.b, all); }
+    return r;
+  });
+  const wins = shared.filter((x) => x.aPoints !== undefined).reduce((w, x) => { if (x.aPoints > x.bPoints) w.a++; else if (x.bPoints > x.aPoints) w.b++; else w.tie++; return w; }, { a: 0, b: 0, tie: 0 });
+  const pick = (st) => ({ points: st.points, monthPoints: st.monthPoints, accuracy: st.accuracy, settled: st.settled, calls: st.calls, bestStreak: st.bestStreak, rank: st.rank, badges: st.badges });
+  return { a: { id: a, ...profileOf(a), ...pick(sa) }, b: { id: b, ...profileOf(b), ...pick(sb) }, headToHead: wins, shared };
+}
+
+// ---------- data sources (every question resolves itself from one of these) ----------
+async function xcbPrice() {
+  const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=core-blockchain&vs_currencies=usd', { signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'coredrop-oracle' } });
+  const v = (await r.json())?.['core-blockchain']?.usd;
+  return typeof v === 'number' ? v : null;
+}
+async function tokenListed(address) {
+  const r = await fetch(`https://coreblockchain.net/.well-known/tokens/${address}.json`, { signal: AbortSignal.timeout(10000) });
+  if (r.status === 200) return 1;
+  if (r.status === 404) return 0;
+  return null;
+}
+async function measure(r) {
+  try {
+    if (r.kind === 'burn_total') return Math.round(Number(await totalBurned()));
+    if (r.kind === 'wall_posts_at_least' || r.kind === 'wall_posts') return wallPostCount();
+    if (r.kind === 'xcb_price' || r.kind === 'xcb_price_at_least') return await xcbPrice();
+    if (r.kind === 'burn_at_least') return Math.round(Number(await totalBurned()));
+    if (r.kind === 'token_listed') return await tokenListed(r.address);
+  } catch { /* retry */ }
+  return null;
+}
+
+// Templates the community can use to add questions; all resolve automatically.
+const fmtUsd = (x) => '$' + Number(x).toLocaleString('en', { maximumFractionDigits: 4 });
+const fmtN = (x) => Number(x).toLocaleString('en');
+export const TEMPLATES = {
+  xcb_price_at_least: { type: 'yesno', needs: 'usd', q: (a, d) => `Will 1 XCB cost at least ${fmtUsd(a.n)} on ${d}?`, detail: 'XCB price on CoinGecko at the resolution time.' },
+  xcb_price: { type: 'number', unit: 'USD', q: (a, d) => `What will 1 XCB cost in USD on ${d}?`, detail: 'XCB price on CoinGecko at the resolution time. Closest guess wins.' },
+  burn_at_least: { type: 'yesno', needs: 'amount', q: (a, d) => `Will at least ${fmtN(a.n)} dOckie be burned on the dOckie Wall by ${d}?`, detail: 'Total dOckie sent to the burn address, as shown on the wall.' },
+  burn_total: { type: 'number', unit: 'dOckie', q: (a, d) => `How much dOckie will be burned on the dOckie Wall by ${d}?`, detail: 'Total dOckie sent to the burn address. Closest guess wins.' },
+  wall_posts_at_least: { type: 'yesno', needs: 'count', q: (a, d) => `Will the dOckie Wall have at least ${fmtN(a.n)} posts by ${d}?`, detail: 'Visible posts on the dOckie Wall at the resolution time.' },
+  token_listed: { type: 'yesno', needs: 'address', q: (a, d) => `Will the token ${a.label || a.address.slice(0, 8) + '…'} be in the official Core token registry by ${d}?`, detail: 'Checked against coreblockchain.net/.well-known/tokens.' },
+};
+
+// ---------- auto resolve ----------
+async function autoResolve() {
+  for (const m of db.markets) {
+    if (m.status !== 'open' || Date.now() < Date.parse(m.resolvesAt)) continue;
+    const r = m.resolver || {};
+    const v = await measure(r);
+    if (v === null) continue; // source unavailable: retry next minute
+    m.outcome = m.type === 'yesno' ? (r.kind === 'token_listed' ? !!v : v >= r.n) : v;
+    m.measured = v;
+    m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); save();
+    console.log('[callout] auto-resolved', m.id, m.outcome);
+  }
+}
+setInterval(() => autoResolve().catch((e) => console.log('[callout]', e.message)), 60_000).unref();
+
+// ---------- http ----------
+const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const ch = [];
+    req.on('data', (c) => { n += c.length; if (n > 16384) { reject(new Error('too large')); req.destroy(); } else ch.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString('utf8') || '{}')); } catch { resolve({}); } });
+    req.on('error', reject);
+  });
+}
+
+export async function handleOracle(req, res, url) {
+  const p = url.pathname;
+  if (!p.startsWith('/callout')) return false;
+  try {
+    const u = authUser(req);
+    if (p === '/callout/api/markets' && req.method === 'GET') {
+      const list = db.markets.filter((m) => m.status !== 'void').map((m) => pub(m, u?.id)).sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || Date.parse(a.closesAt) - Date.parse(b.closesAt));
+      json(res, 200, { markets: list, me: u ? u.id : null });
+      return true;
+    }
+    if (p === '/callout/api/leaderboard' && req.method === 'GET') {
+      const period = url.searchParams.get('period') === 'month' ? 'month' : 'all';
+      json(res, 200, { period, month: monthKey(new Date().toISOString()), leaderboard: leaderboard(period) }); return true;
+    }
+    if (p === '/callout/api/config' && req.method === 'GET') { json(res, 200, { kyc: KYC_MODE, avatars: AVATARS, colors: COLORS, ranks: RANKS }); return true; }
+    if (p === '/callout/api/me' && req.method === 'GET') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
+      const st = statsOf(u.id, monthKey(new Date().toISOString()));
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: KYC_MODE, certified: cert, ...st }); return true;
+    }
+    if (p === '/callout/api/profile' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      await requireCertified(u);
+      setProfile(u.id, await readJson(req));
+      json(res, 200, { ok: true, profile: profileOf(u.id) }); return true;
+    }
+    if (p.startsWith('/callout/api/user/') && req.method === 'GET') {
+      const id = findUser(decodeURIComponent(p.split('/').pop()));
+      if (!id) { json(res, 404, { error: 'Caller not found' }); return true; }
+      const st = statsOf(id, monthKey(new Date().toISOString()));
+      json(res, 200, { id, ...profileOf(id), ...st }); return true;
+    }
+    if (p === '/callout/api/compare' && req.method === 'GET') {
+      const a = findUser(url.searchParams.get('a')), b = findUser(url.searchParams.get('b'));
+      if (!a || !b) throw new Error('Caller not found');
+      json(res, 200, compare(a, b)); return true;
+    }
+    if (p === '/callout/api/log' && req.method === 'GET') {
+      const from = Math.max(0, Number(url.searchParams.get('from')) || 0);
+      json(res, 200, { head: db.log.length ? db.log[db.log.length - 1].hash : null, count: db.log.length, anchors: db.anchors || [], entries: db.log.slice(from, from + 500) }); return true;
+    }
+    if (p === '/callout/api/tip' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      const b = await readJson(req);
+      const m = db.markets.find((x) => x.id === b.market);
+      if (!m) throw new Error('Unknown question');
+      if (!isOpen(m)) throw new Error('This question is closed.');
+      let v = Number(b.value);
+      if (!Number.isFinite(v)) throw new Error('Invalid value');
+      if (m.type === 'yesno') { v = Math.round(v); if (v < 1 || v > 99) throw new Error('Choose between 1 % and 99 %.'); }
+      else { if (v < 0 || v > 1e12) throw new Error('Invalid number'); v = Math.round(v * 1e4) / 1e4; }
+      await requireCertified(u);
+      const tips = (db.tips[m.id] ||= {});
+      const prev = tips[u.id];
+      const before = crowd(m);
+      tips[u.id] = { value: v, at: new Date().toISOString(), crowdBefore: prev ? prev.crowdBefore : (m.type === 'yesno' ? (before.tips ? before.yes : 50) : before.median), first: prev ? prev.first : before.tips === 0 };
+      const rec = logCall({ market: m.id, who: u.id, value: v, at: tips[u.id].at });
+      save();
+      json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash });
+      return true;
+    }
+    if (p === '/callout/api/templates' && req.method === 'GET') {
+      json(res, 200, { templates: Object.entries(TEMPLATES).map(([k, t]) => ({ kind: k, type: t.type, needs: t.needs || null, example: t.q({ n: 1, address: 'cb…', label: 'TOKEN' }, 'DATE') })) });
+      return true;
+    }
+    if (p === '/callout/api/create' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      await requireCertified(u);
+      const b = await readJson(req);
+      const t = TEMPLATES[b.kind];
+      if (!t) throw new Error('Unknown template');
+      const resolvesAt = Date.parse(b.resolvesAt);
+      const day = 86400_000;
+      if (!resolvesAt || resolvesAt < Date.now() + 3 * day || resolvesAt > Date.now() + 180 * day) throw new Error('Pick a date between 3 and 180 days from now.');
+      const mine = db.markets.filter((m) => m.by === u.id && Date.now() - Date.parse(m.createdAt) < day).length;
+      if (mine >= 2) throw new Error('You can add 2 questions per day.');
+      if (db.markets.filter((m) => m.status === 'open').length >= 60) throw new Error('Too many open questions right now. Try again later.');
+      const r = { kind: b.kind };
+      if (t.needs === 'usd' || t.needs === 'amount' || t.needs === 'count') {
+        r.n = Number(b.n);
+        if (!Number.isFinite(r.n) || r.n <= 0 || r.n > 1e12) throw new Error('Enter a positive number.');
+        if (t.needs !== 'usd') r.n = Math.round(r.n);
+      }
+      if (t.needs === 'address') {
+        r.address = String(b.address || '').toLowerCase().trim();
+        if (!/^cb[0-9a-f]{42}$/.test(r.address)) throw new Error('Enter a Core token address (cb…).');
+        if (await tokenListed(r.address)) throw new Error('This token is already listed.');
+      }
+      const dateStr = new Date(resolvesAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' });
+      const question = t.q({ ...r, label: String(b.label || '').replace(/[^\w$ .-]/g, '').slice(0, 20) }, dateStr);
+      if (db.markets.some((m) => m.status === 'open' && m.question === question)) throw new Error('That question already exists.');
+      // tipping closes at 25 % of the remaining time before resolution (min 1 day), so late tippers cannot just read the answer
+      const closesAt = new Date(resolvesAt - Math.max(day, (resolvesAt - Date.now()) * 0.25)).toISOString();
+      const m = { id: crypto.randomBytes(4).toString('hex'), type: t.type, unit: t.unit, question, detail: t.detail, closesAt, resolvesAt: new Date(resolvesAt).toISOString(), resolver: r, status: 'open', by: u.id, createdAt: new Date().toISOString() };
+      db.markets.push(m); save();
+      json(res, 200, { ok: true, market: pub(m, u.id) });
+      return true;
+    }
+    // ---- admin (only for emergencies: void a broken question) ----
+    if (p.startsWith('/callout/api/admin/') && req.method === 'POST') {
+      const b = await readJson(req);
+      if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
+      if (p === '/callout/api/admin/create') {
+        const id = String(b.id || crypto.randomBytes(4).toString('hex')).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+        if (db.markets.some((m) => m.id === id)) throw new Error('id exists');
+        if (!['yesno', 'number'].includes(b.type) || !b.question || !Date.parse(b.closesAt) || !Date.parse(b.resolvesAt)) throw new Error('type, question, closesAt, resolvesAt required');
+        const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver: { kind: 'manual' }, status: 'open', createdAt: new Date().toISOString() };
+        db.markets.push(m); save(); json(res, 200, { ok: true, market: pub(m) }); return true;
+      }
+      if (p === '/callout/api/admin/resolve') {
+        const m = db.markets.find((x) => x.id === b.market);
+        if (!m) throw new Error('Unknown question');
+        m.outcome = m.type === 'yesno' ? !!b.outcome : Number(b.outcome);
+        m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); save();
+        json(res, 200, { ok: true, market: pub(m) }); return true;
+      }
+      if (p === '/callout/api/admin/void') {
+        const m = db.markets.find((x) => x.id === b.market);
+        if (!m) throw new Error('Unknown question');
+        m.status = 'void'; save(); json(res, 200, { ok: true }); return true;
+      }
+    }
+  } catch (e) { json(res, 400, { error: String(e?.message || e) }); return true; }
+  return false;
+}

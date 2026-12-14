@@ -97,7 +97,7 @@ export function verifyLogin(signatureHex, session, coreId) {
 const loginSessions = new Map(); // session → {status, coreId, at}
 setInterval(() => { const t = Date.now(); for (const [k, v] of loginSessions) if (t - v.at > 15 * 60_000) loginSessions.delete(k); }, 60_000).unref();
 
-function authUser(req) {
+export function authUser(req) {
   const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const rec = t && db.tokens[crypto.createHash('sha256').update(t).digest('hex')];
   if (!rec || Date.now() > rec.exp) return null;
