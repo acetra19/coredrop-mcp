@@ -10,6 +10,7 @@ import { registerTools, SERVER_INFO, INSTRUCTIONS } from './tools.js';
 import { registerPrompts } from './prompts.js';
 import { registerSafetyTools } from './safety.js';
 import { recordCallback, lookup, isRequestId } from './callbacks.js';
+import { handleTip } from './tip.js';
 
 const PORT = Number(process.env.PORT || 3480);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -98,6 +99,10 @@ const srv = http.createServer(async (req, res) => {
     const id = url.searchParams.get('req');
     const e = isRequestId(id) ? lookup(id) : null;
     return send(res, 200, e ? { ok: true, txHash: e.txHash, coreID: e.coreID, calledBack: !!e.calledBackAt } : { ok: false });
+  }
+  if (url.pathname.startsWith('/tip')) {
+    if (url.pathname.startsWith('/tip/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleTip(req, res, url)) return;
   }
   if (url.pathname !== '/mcp') return send(res, 404, { error: 'not found' });
   if (req.method !== 'POST') return send(res, 405, { jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed (stateless server: POST only)' }, id: null });

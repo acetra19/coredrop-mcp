@@ -46,6 +46,10 @@ Or run the HTTP server: `PORT=3480 npm start`. It serves `POST /mcp` (stateless 
 
 - Core is not Ethereum: it uses 22-byte ICAN addresses and SHA3-256 (not Keccak) for selectors and events.
 
+## Tip button
+
+`/tip` builds a "Tip me in dOckie / XCB" link and an embeddable button for any Core address or ORIC code. Tips are CorePass payments straight from the sender to the recipient; the server only tracks whether the transaction arrived.
+
 ## Tests
 
 `npm test` runs the live tests; they skip unless you pass real chain data:

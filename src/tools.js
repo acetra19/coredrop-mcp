@@ -32,7 +32,7 @@ async function describeAddress(a) {
 }
 
 const claimedTx = new Set();
-async function scanForMatch(entry) {
+export async function scanForMatch(entry) {
   const top = hexToNum(await rpc('xcb_blockNumber'));
   let from = Math.max(entry.scannedTo ?? entry.startBlock, top - 400);
   const exp = entry.expect;
