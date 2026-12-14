@@ -8,6 +8,7 @@ import {
 } from './core.js';
 import { explainTx, recentActivity } from './explain.js';
 import { resolveRecipient } from './names.js';
+import { aiCode } from './quest.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId, PUBLIC_BASE } from './callbacks.js';
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
@@ -186,6 +187,17 @@ export function registerTools(server) {
     const blk = tx.blockNumber ? await rpc('xcb_getBlockByNumber', [tx.blockNumber, false]).catch(() => null) : null;
     if (blk) out.time = new Date(hexToNum(blk.timestamp) * 1000).toISOString();
     return ok({ summary: ex.summary, ...out, events: ex.events.length ? ex.events : undefined });
+  }));
+
+  server.registerTool('core_quest_code', {
+    title: 'Core License quest code',
+    description: 'Returns the personal code for the "Connect your AI to Core" step of the Core License (dockie.coredrop.fun/license) for a Core ID. '
+      + 'Give the code to the user; they enter it on the license page.',
+    inputSchema: { address: addressArg.describe("The user's Core ID (cb…)") },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async ({ address }) => {
+    const a = requireAddress(address);
+    return ok({ coreId: a, code: aiCode(a), howToUse: 'Enter this code on https://dockie.coredrop.fun/license/ in the step "Connect your AI to Core". It only works for this Core ID.' });
   }));
 
   server.registerTool('core_resolve_name', {
@@ -375,7 +387,7 @@ export function registerTools(server) {
 
 export const SERVER_INFO = {
   name: 'coredrop-mcp',
-  version: '0.6.0',
+  version: '0.7.0',
 };
 
 export const INSTRUCTIONS = 'Read-only access to Core Blockchain (XCB) mainnet. Core uses 22-byte ICAN addresses '

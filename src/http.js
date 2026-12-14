@@ -14,6 +14,7 @@ import { registerSafetyTools } from './safety.js';
 import { recordCallback, lookup, isRequestId } from './callbacks.js';
 import { handleTip } from './tip.js';
 import { handleWall } from './wall.js';
+import { handleQuest } from './quest.js';
 
 const PORT = Number(process.env.PORT || 3480);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -78,7 +79,7 @@ const srv = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, GET, OPTIONS' });
+    res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization, mcp-session-id, mcp-protocol-version, *', 'access-control-allow-methods': 'POST, GET, OPTIONS' });
     return res.end();
   }
   if (url.pathname === '/health') return send(res, 200, { ok: true, version: SERVER_INFO.version });
@@ -102,6 +103,10 @@ const srv = http.createServer(async (req, res) => {
     const id = url.searchParams.get('req');
     const e = isRequestId(id) ? lookup(id) : null;
     return send(res, 200, e ? { ok: true, txHash: e.txHash, coreID: e.coreID, calledBack: !!e.calledBackAt } : { ok: false });
+  }
+  if (url.pathname.startsWith('/quest')) {
+    if ((url.pathname.startsWith('/quest/api/') || url.pathname === '/quest/login-callback') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleQuest(req, res, url)) return;
   }
   if (url.pathname.startsWith('/wall')) {
     if (url.pathname.startsWith('/wall/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });

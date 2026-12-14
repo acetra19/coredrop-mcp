@@ -43,7 +43,7 @@ function readJson(req) {
     req.on('error', reject);
   });
 }
-function adminOk(token) {
+export function adminOk(token) {
   const want = process.env.WALL_ADMIN_TOKEN || '';
   if (want.length < 20 || typeof token !== 'string') return false;
   const a = Buffer.from(token); const b = Buffer.from(want);
