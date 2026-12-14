@@ -62,10 +62,19 @@ export function registerPrompts(server) {
     },
   }, ({ to, amount, asset }) => ({
     messages: [{ role: 'user', content: { type: 'text', text:
-      `I want to send ${amount} ${asset || 'XCB'} to ${to}. First check the recipient with core_validate_address `
-      + '(warn me if it is a contract or invalid). If a token is involved, check it with core_token_info and tell me whether it is in the '
-      + 'official registry. Then create the payment with core_payment_request and show me the QR code. Do not say it is paid: '
+      `I want to send ${amount} ${asset || 'XCB'} to ${to}. First run core_preflight (with my address as "from" if you know it) `
+      + 'and explain every caution or danger point. Only if I agree, create the payment with core_payment_request and show me the QR code. Do not say it is paid: '
       + 'after I confirm in CorePass, check it with core_payment_status.' } }],
+  }));
+
+  server.registerPrompt('check_approvals', {
+    title: 'Who can move my tokens?',
+    description: 'List token approvals of a wallet and offer to revoke risky ones.',
+    argsSchema: { address: z.string().describe('Core address (cb…)') },
+  }, ({ address }) => ({
+    messages: [{ role: 'user', content: { type: 'text', text:
+      `Check which contracts or accounts can move tokens from ${address} using core_check_approvals. Explain each approval in plain words, `
+      + 'highest risk first, and offer to prepare a revoke for the risky ones.' } }],
   }));
 
   server.registerPrompt('core_network', {

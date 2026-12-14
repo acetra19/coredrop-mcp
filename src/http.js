@@ -8,6 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { registerTools, SERVER_INFO, INSTRUCTIONS } from './tools.js';
 import { registerPrompts } from './prompts.js';
+import { registerSafetyTools } from './safety.js';
 import { recordCallback, lookup, isRequestId } from './callbacks.js';
 
 const PORT = Number(process.env.PORT || 3480);
@@ -104,6 +105,7 @@ const srv = http.createServer(async (req, res) => {
   try { body = JSON.parse(await readBody(req)); } catch { return send(res, 400, { jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null }); }
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
   registerTools(server);
+  registerSafetyTools(server);
   registerPrompts(server);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => { transport.close(); server.close(); });

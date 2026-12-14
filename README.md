@@ -17,9 +17,11 @@ An [MCP](https://modelcontextprotocol.io) server that lets Claude, ChatGPT, Curs
 | `core_get_block` | Block details |
 | `core_read_contract` | Any view function, with Core SHA3-256 selectors |
 | `core_pool_info` | Reserves and spot price of a Uniswap-V2-style pair |
+| `core_preflight` | Safety check before sending: invalid/wrong-network address, token contract as recipient, unused address, fake lookalike tokens, address-poisoning lookalikes of addresses you paid before, balance and fee. Verdict ok / caution / danger |
+| `core_check_approvals` | Which contracts or accounts can move your tokens (unlimited ones flagged), plus a CorePass QR to revoke one |
 | `core_payment_request` | CorePass payment QR (`corepass:tx`) for XCB or any token, to confirm in your wallet |
 
-Also included: ready-made prompts (`check_wallet`, `explain_transaction`, `prepare_payment`, `core_network`) and a Core glossary resource (`coredrop://glossary`) so assistants get units like ore and energy right.
+Also included: ready-made prompts (`check_wallet`, `explain_transaction`, `prepare_payment`, `check_approvals`, `core_network`) and a Core glossary resource (`coredrop://glossary`) so assistants get units like ore and energy right.
 
 Landing page: https://mcp.coredrop.fun
 

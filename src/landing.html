@@ -98,13 +98,15 @@ footer a{color:var(--cyan)}
   <div class="q">What's in my wallet?</div><div class="a">XCB balance, every registry token, anything unusual</div>
   <div class="q">Did my payment go through?</div><div class="a">status, block, fee and the tokens that moved</div>
   <div class="q">Is this address correct before I send?</div><div class="a">ICAN checksum, network, account or contract</div>
+  <div class="q">Is it safe to send 500 CTN to this address?</div><div class="a">verdict ok / caution / danger: fake tokens, lookalike addresses, balance</div>
+  <div class="q">Who can move my tokens?</div><div class="a">active approvals, unlimited ones first, revoke with one scan</div>
   <div class="q">Send 10 CTN to this address.</div><div class="a">CorePass QR code, you confirm on your phone, the AI checks the chain</div>
  </div>
 
  <h2><small>02 // PAY</small>Payments stay in your hands</h2>
  <ol class="steps">
   <li>You tell your AI whom to pay and how much.</li>
-  <li>It checks the address and builds a <b>CorePass QR code</b>.</li>
+  <li>It runs a safety check (address, token, lookalikes, balance) and builds a <b>CorePass QR code</b>.</li>
   <li>You scan it and confirm in CorePass, on your own phone.</li>
   <li>Your AI finds the transaction on chain and confirms that it arrived.</li>
  </ol>
@@ -142,6 +144,8 @@ footer a{color:var(--cyan)}
 
  <h2><small>05 // TOOLS</small>What your AI can use</h2>
  <table class="tools">
+  <tr><td>core_preflight</td><td>Safety check before you send: wrong or unused address, fake lookalike tokens, address poisoning, balance and fee</td></tr>
+  <tr><td>core_check_approvals</td><td>Who can move your tokens, unlimited approvals flagged, one-scan revoke via CorePass</td></tr>
   <tr><td>core_get_account</td><td>XCB balance, transaction count and all registry token balances</td></tr>
   <tr><td>core_get_transaction</td><td>Status, fee, decoded call and token transfers</td></tr>
   <tr><td>core_validate_address</td><td>ICAN checksum and network; account or contract</td></tr>
@@ -154,7 +158,7 @@ footer a{color:var(--cyan)}
   <tr><td>core_get_block · core_network_status</td><td>Blocks, block height, energy price, transfer cost</td></tr>
  </table>
  <div class="cards">
-  <div class="card"><h3>Ready-made prompts</h3><p>Check wallet · Explain transaction · Prepare payment · Network status. They show up in your assistant's prompt menu.</p></div>
+  <div class="card"><h3>Ready-made prompts</h3><p>Check wallet · Explain transaction · Prepare payment · Who can move my tokens · Network status. They show up in your assistant's prompt menu.</p></div>
   <div class="card"><h3>Core glossary built in</h3><p>ore, energy, ICAN, CTN, SHA3: your AI gets Core's units right instead of guessing from Ethereum.</p></div>
  </div>
 

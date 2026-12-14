@@ -334,10 +334,10 @@ export function registerTools(server) {
 
 export const SERVER_INFO = {
   name: 'coredrop-mcp',
-  version: '0.3.0',
+  version: '0.4.0',
 };
 
 export const INSTRUCTIONS = 'Read-only access to Core Blockchain (XCB) mainnet. Core uses 22-byte ICAN addresses '
   + '(cb + 2 check digits + 40 hex) and SHA3-256 (not Keccak). This server never holds keys and never sends transactions: '
-  + 'to move funds, use core_payment_request and let the user confirm in their own wallet (CorePass). '
+  + 'to move funds, run core_preflight first, then core_payment_request, and let the user confirm in their own wallet (CorePass). '
   + 'Units and terms (ore, energy, ICAN, CTN): read the resource coredrop://glossary.';
