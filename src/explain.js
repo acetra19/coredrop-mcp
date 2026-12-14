@@ -3,6 +3,7 @@
 import {
   rpc, callContract, tokenMeta, registry, eventTopic, selector, formatUnits, hexToNum, hexToBig, XCB_DECIMALS, TOPIC_TRANSFER,
 } from './core.js';
+import { oricFor, handleOf } from './names.js';
 
 const ZERO = '0'.repeat(44);
 const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '?');
@@ -62,6 +63,10 @@ export async function label(a, viewer) {
   a = a.toLowerCase();
   if (viewer && a === viewer) return 'you';
   if (a === ZERO) return 'nobody (zero address)';
+  const oric = await oricFor(a).catch(() => null);
+  if (oric) return `${oric[0]} (ORIC, ${short(a)})`;
+  const handle = await handleOf(a, 'mainnet');
+  if (handle) return `${handle} (${short(a)})`;
   const pair = await pairTokens(a);
   if (pair) return `the ${pair[0].symbol}/${pair[1].symbol} pool`;
   const tok = await tokenOrNull(a);

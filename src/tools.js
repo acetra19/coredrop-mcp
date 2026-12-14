@@ -7,6 +7,7 @@ import {
   formatUnits, parseUnits, hexToNum, hexToBig, XCB_DECIMALS, SEL, TOPIC_TRANSFER, NETWORKS,
 } from './core.js';
 import { explainTx, recentActivity } from './explain.js';
+import { resolveRecipient } from './names.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId, PUBLIC_BASE } from './callbacks.js';
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
@@ -187,6 +188,15 @@ export function registerTools(server) {
     return ok({ summary: ex.summary, ...out, events: ex.events.length ? ex.events : undefined });
   }));
 
+  server.registerTool('core_resolve_name', {
+    title: 'Resolve a name to an address',
+    description: 'Turns a name into a Core address: @handles (Core identity handles; mainnet once deployed, Devin testnet today) '
+      + 'and ORIC codes (official routing codes of organisations such as exchanges, e.g. PINGCHB2XCB). '
+      + 'Always show the resolved address and any warnings to the user before paying.',
+    inputSchema: { name: z.string().describe('@handle, handle or ORIC code') },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, wrap(async ({ name }) => ok(await resolveRecipient(name))));
+
   server.registerTool('core_recent_activity', {
     title: 'Recent wallet activity',
     description: 'What happened in a wallet lately, in plain words: tokens sent and received (newest first) with time and counterparty names. '
@@ -265,14 +275,16 @@ export function registerTools(server) {
     description: 'Builds a payment request for XCB or any CBC20 token that the user scans or opens in CorePass and confirms there. '
       + 'Nothing is sent by this tool. Always show the recipient address to the user to double-check.',
     inputSchema: {
-      to: addressArg.describe('Recipient Core address'),
+      to: z.string().describe('Recipient: Core address, @handle or ORIC code (e.g. PINGCHB2XCB)'),
       amount: z.string().describe('Amount in whole units, e.g. "12.5"'),
       token: z.string().optional().describe('Omit for XCB. Otherwise a registry ticker (CTN, EURX…) or a token contract address.'),
       qr: z.boolean().optional().describe('Also return a QR code image (default true)'),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ to, amount, token, qr = true }) => {
-    const a = requireAddress(to, 'recipient');
+    const named = await resolveRecipient(to);
+    if (!named.found) throw new Error(`"${to}" is not a valid address and no name matched (${named.tried.join('; ')}).`);
+    const a = requireAddress(named.address, 'recipient');
     if (NETWORKS[a.slice(0, 2)] !== 'mainnet') throw new Error('Recipient is not a mainnet (cb…) address');
     const price = hexToBig(await rpc('xcb_energyPrice')).toString();
     const requestId = newRequestId();
@@ -314,6 +326,7 @@ export function registerTools(server) {
         tellTheUser: 'Explain corepassShows to the user before they scan, so the raw numbers in CorePass do not surprise them.',
         paytoForOtherWallets: payto ?? undefined,
         warning: kind === 'contract' ? 'The recipient is a contract, not a personal account. Make sure this is intended.' : undefined,
+        resolvedFrom: named.kind !== 'address' ? { input: to, kind: named.kind, warnings: named.warnings } : undefined,
       }, null, 2),
     }];
     if (qr) {
@@ -362,7 +375,7 @@ export function registerTools(server) {
 
 export const SERVER_INFO = {
   name: 'coredrop-mcp',
-  version: '0.5.0',
+  version: '0.6.0',
 };
 
 export const INSTRUCTIONS = 'Read-only access to Core Blockchain (XCB) mainnet. Core uses 22-byte ICAN addresses '

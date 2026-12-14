@@ -7,6 +7,7 @@ import {
   formatUnits, parseUnits, hexToNum, hexToBig, XCB_DECIMALS, SEL, TOPIC_TRANSFER, NETWORKS,
 } from './core.js';
 import { newRequestId, callbackUrl, remember } from './callbacks.js';
+import { resolveRecipient } from './names.js';
 
 const TOPIC_APPROVAL = eventTopic('Approval(address,address,uint256)');
 const UNLIMITED = 2n ** 128n; // anything this large is effectively "unlimited" for any real token supply
@@ -78,7 +79,7 @@ export function registerSafetyTools(server) {
       + 'address-poisoning lookalikes of addresses the sender paid before, and whether the sender has enough balance and XCB for the fee. '
       + 'Returns verdict ok / caution / danger with reasons. Call this before core_payment_request.',
     inputSchema: {
-      to: z.string().describe('Recipient Core address'),
+      to: z.string().describe('Recipient: Core address, @handle or ORIC code'),
       token: z.string().optional().describe('Omit for XCB. Otherwise a registry ticker (CTN, EURX…) or a token contract address.'),
       amount: z.string().optional().describe('Amount in whole units, e.g. "12.5" (enables the balance check)'),
       from: z.string().optional().describe("Sender's Core address (enables balance and address-poisoning checks)"),
@@ -87,10 +88,19 @@ export function registerSafetyTools(server) {
   }, wrap(async ({ to, token, amount, from }) => {
     const findings = [];
     const add = (level, msg) => findings.push({ level, msg });
-    const r = checkAddress(to);
+    const named = checkAddress(to).valid ? null : await resolveRecipient(to);
+    if (named && !named.found) return ok({ verdict: 'danger', findings: [{ level: 'danger', msg: `"${to}" is not a valid address and no @handle or ORIC code matched it.` }] });
+    if (named) {
+      add('ok', `${named.handle || named.code} resolves to ${named.address} (${named.kind === 'oric' ? 'ORIC registry' : `handle registry, ${named.network}`}). Show this address to the user.`);
+      for (const wmsg of named.warnings) add(named.network === 'devin' ? 'danger' : 'caution', wmsg);
+    }
+    const r = checkAddress(named ? named.address : to);
     if (!r.valid) return ok({ verdict: 'danger', findings: [{ level: 'danger', msg: `Recipient address is invalid: ${r.reason}` }] });
     const a = r.address;
-    if (r.network !== 'mainnet') add('danger', `Recipient is a ${r.network} address, not mainnet (cb…). Funds sent on mainnet would not arrive there.`);
+    if (r.network !== 'mainnet') {
+      add('danger', `Recipient is a ${r.network} address, not mainnet (cb…). Funds sent on mainnet would not arrive there.`);
+      return ok({ verdict: 'danger', recipient: a, findings, tellTheUser: 'Do NOT prepare this payment: the recipient is not on Core mainnet.' });
+    }
     else add('ok', 'Recipient address is valid (checksum and network ok).');
 
     let sender = null;

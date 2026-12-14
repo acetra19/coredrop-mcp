@@ -16,10 +16,14 @@ export function rpcUrls() {
   return [...own, ...DEFAULT_RPCS.filter((u) => !own.includes(u))];
 }
 
+const DEVIN_RPCS = ['https://xcbapi-arch-devin.coreblockchain.net/', 'https://xcbapi-devin.coreblockchain.net/'];
+
 let rpcId = 1;
-export async function rpc(method, params = []) {
+/** Same as rpc(), on a given network: 'mainnet' (default endpoints) or 'devin' (testnet). */
+export const rpcOn = (network, method, params = []) => rpc(method, params, network === 'devin' ? DEVIN_RPCS : undefined);
+export async function rpc(method, params = [], urls = undefined) {
   let lastErr;
-  for (const url of rpcUrls()) {
+  for (const url of urls || rpcUrls()) {
     try {
       const res = await fetch(url, {
         method: 'POST',
