@@ -17,6 +17,8 @@ import { scanForMatch } from './tools.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6';
 const LOGO32 = fs.readFileSync(path.join(HERE, '..', 'public', 'logos', 'dockie-64.png')).toString('base64');
+const UNIT = { dockie: 'dOckie', ctn: 'CTN', xcb: 'XCB' };
+const tok = (url) => (UNIT[url.searchParams.get('token')] ? url.searchParams.get('token') : 'dockie');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const html = (res, body) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(body); };
@@ -82,8 +84,8 @@ pre{background:#050913;border:1px solid rgba(0,240,255,.25);border-radius:8px;pa
 footer{margin-top:34px;font:13px ui-monospace,monospace;color:var(--dim)}`;
 
 function tipPage(named, label, token) {
-  const amts = token === 'xcb' ? ['0.1', '1', '5'] : ['100', '1000', '10000'];
-  const unit = token === 'xcb' ? 'XCB' : 'dOckie';
+  const amts = { xcb: ['0.1', '1', '5'], ctn: ['1', '5', '20'], dockie: ['100', '1000', '10000'] }[token];
+  const unit = UNIT[token];
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tip ${esc(label)} in ${unit}</title><meta property="og:title" content="Tip ${esc(label)} in ${unit}"><meta property="og:image" content="https://mcp.coredrop.fun/logos/dockie-512.png">
 <style>${CSS}</style></head><body><main>
@@ -113,7 +115,7 @@ const BUILDER = `<!doctype html><html lang="en"><head><meta charset="utf-8"><met
 <title>dOckie tip button</title><meta property="og:image" content="https://mcp.coredrop.fun/logos/dockie-512.png"><style>${CSS}</style></head><body><main>
 <div class="top"><img src="/logos/dockie-128.png" alt=""><div><h1>Your dOckie tip button</h1><p class="sub">Let people thank you in dOckie, straight to your CorePass</p></div></div>
 <div class="card"><label>Your Core address (cb…) or name</label><input id="to" placeholder="cb… or ORIC code" autocomplete="off">
-<select id="tk"><option value="dockie">Tips in dOckie</option><option value="xcb">Tips in XCB</option></select>
+<select id="tk"><option value="dockie">Tips in dOckie</option><option value="ctn">Tips in CTN</option><option value="xcb">Tips in XCB</option></select>
 <p class="mono" id="res"></p></div>
 <div class="card" id="out" style="display:none"><b>Your tip link</b><pre id="link"></pre><b>Button for your website</b><p id="prev"></p><pre id="code"></pre></div>
 <footer>Tips go directly from the sender's CorePass to your address: coredrop never holds funds. · <a href="/">coredrop MCP</a></footer>
@@ -123,14 +125,14 @@ async function upd(){const v=to.value.trim();const res=document.getElementById('
 const r=await (await fetch('/tip/api/resolve?to='+encodeURIComponent(v))).json();
 if(!r.ok){res.textContent=r.error;document.getElementById('out').style.display='none';return}
 res.textContent='→ '+r.address+(r.kind!=='address'?' ('+r.kind+')':'');
-const link=location.origin+'/tip/'+encodeURIComponent(v)+(tk.value==='xcb'?'?token=xcb':'');const badge=location.origin+'/tip/badge.svg'+(tk.value==='xcb'?'?token=xcb':'');
-document.getElementById('link').textContent=link;const code='<a href="'+link+'" target="_blank" rel="noopener"><img src="'+badge+'" alt="Tip me in '+(tk.value==='xcb'?'XCB':'dOckie')+'" height="44"></a>';
+const q=tk.value==='dockie'?'':'?token='+tk.value;const link=location.origin+'/tip/'+encodeURIComponent(v)+q;const badge=location.origin+'/tip/badge.svg'+q;
+document.getElementById('link').textContent=link;const code='<a href="'+link+'" target="_blank" rel="noopener"><img src="'+badge+'" alt="Tip me in '+tk.options[tk.selectedIndex].text.replace('Tips in ','')+'" height="44"></a>';
 document.getElementById('code').textContent=code;document.getElementById('prev').innerHTML=code;document.getElementById('out').style.display='block'}
 to.oninput=()=>{clearTimeout(t);t=setTimeout(upd,350)};tk.onchange=upd;
 </script></body></html>`;
 
 function badge(token) {
-  const label = token === 'xcb' ? 'Tip me in XCB' : 'Tip me in dOckie';
+  const label = `Tip me in ${UNIT[token]}`;
   const w = 64 + label.length * 9.2;
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="44" viewBox="0 0 ${w} 44">
 <rect width="${w}" height="44" rx="22" fill="#11161f" stroke="#f2b33d" stroke-width="2"/>
@@ -145,7 +147,7 @@ export async function handleTip(req, res, url) {
   if (p === '/tip' || p === '/tip/') { html(res, BUILDER); return true; }
   if (p === '/tip/badge.svg') {
     res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' });
-    res.end(badge(url.searchParams.get('token') === 'xcb' ? 'xcb' : 'dockie')); return true;
+    res.end(badge(tok(url))); return true;
   }
   try {
     if (p === '/tip/api/resolve') {
@@ -165,7 +167,7 @@ export async function handleTip(req, res, url) {
       const named = await resolveRecipient(to);
       if (!named.found || named.network !== 'mainnet') { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Unknown Core address or name.'); return true; }
       const label = named.handle || named.code || `${named.address.slice(0, 6)}…${named.address.slice(-4)}`;
-      html(res, tipPage({ ...named, input: to }, label, url.searchParams.get('token') === 'xcb' ? 'xcb' : 'dockie'));
+      html(res, tipPage({ ...named, input: to }, label, tok(url)));
       return true;
     }
   } catch (e) {
