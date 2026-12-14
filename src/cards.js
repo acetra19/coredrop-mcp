@@ -15,7 +15,7 @@ const FONTS = ['unbounded-800.ttf', 'unbounded-600.ttf', 'inter-500.ttf', 'inter
 const LOGO = 'data:image/png;base64,' + fs.readFileSync(path.join(HERE, '..', 'public', 'logos', 'dockie-128.png')).toString('base64');
 const APP = 'https://dockie.coredrop.fun/callout/';
 const SELF = (process.env.PUBLIC_BASE_URL || 'https://mcp.coredrop.fun').replace(/\/$/, '');
-const CAT = { XCB: '#38bdf8', dOckie: '#facc15', Market: '#a78bfa', Listings: '#34d399' };
+const CAT = { XCB: '#38bdf8', CTN: '#60a5fa', dOckie: '#facc15', Market: '#a78bfa', Listings: '#34d399', Video: '#f472b6' };
 
 const x = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pts = (n) => (n > 0 ? '+' : '') + n;
