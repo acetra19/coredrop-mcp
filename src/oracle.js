@@ -196,7 +196,7 @@ function liveNow(m) {
   let v = latest(f); if (v === null) return undefined;
   if (isMcap(r.kind)) v = v * supply()[f];
   if (r.kind === 'burn_delta') v = v - (r.base || 0);
-  const out = { value: v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6 };
+  const out = { value: v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6, unit: f === 'xcb' || f === 'ctn' ? 'USD' : m.unit };
   if (typeof r.n === 'number' && r.n > 0) { if (f === 'xcb' || f === 'ctn') { if (v > 0) out.gapPct = Math.round(((r.n - v) / v) * 1000) / 10; } else out.gapAbs = Math.round(r.n - v); }
   return out;
 }
