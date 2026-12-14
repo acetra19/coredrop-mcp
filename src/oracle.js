@@ -162,10 +162,18 @@ function crowd(m) {
   return { tips: t.length, median: s[Math.floor(s.length / 2)] };
 }
 
+function categoryOf(m) {
+  const k = m.resolver?.kind || '';
+  if (k.startsWith('xcb')) return 'XCB';
+  if (k === 'token_listed') return 'Listings';
+  if (k.startsWith('dockie_price')) return 'Market';
+  return 'dOckie';
+}
+
 function pub(m, uid) {
   const mine = uid ? db.tips[m.id]?.[uid] : null;
   return {
-    id: m.id, type: m.type, unit: m.unit, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
+    id: m.id, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
     status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : 'closed', auto: m.resolver?.kind !== 'manual',
     outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: crowd(m), history: crowdSeries(m) }),
@@ -407,6 +415,23 @@ export async function handleOracle(req, res, url) {
     if (p === '/callout/api/leaderboard' && req.method === 'GET') {
       const period = url.searchParams.get('period') === 'month' ? 'month' : 'all';
       json(res, 200, { period, month: monthKey(new Date().toISOString()), leaderboard: leaderboard(period) }); return true;
+    }
+    if (p === '/callout/api/pulse' && req.method === 'GET') {
+      const open = db.markets.filter(isOpen);
+      const callers = new Set(db.log.map((e) => e.who)).size;
+      const next = db.markets.filter((m) => m.status === 'open').sort((a, b) => Date.parse(a.resolvesAt) - Date.parse(b.resolvesAt))[0];
+      // recent activity: who called which question (values of open questions stay hidden)
+      const seen = new Set(); const activity = [];
+      for (let i = db.log.length - 1; i >= 0 && activity.length < 20; i--) {
+        const e = db.log[i]; const m = db.markets.find((x) => x.id === e.market); if (!m) continue;
+        const k = e.who + e.market; const update = seen.has(k) || db.log.slice(0, i).some((x) => x.who === e.who && x.market === e.market); seen.add(k);
+        activity.push({ who: profileOf(e.who), question: m.question, id: m.id, update, at: e.at });
+      }
+      const settled = db.markets.filter((m) => m.status === 'resolved').sort((a, b) => Date.parse(b.resolvedAt) - Date.parse(a.resolvedAt)).slice(0, 5)
+        .map((m) => ({ id: m.id, question: m.question, outcome: m.outcome, type: m.type, unit: m.unit, at: m.resolvedAt, top: Object.entries(m.scores || {}).sort((a, b) => b[1] - a[1])[0] }))
+        .map((x) => ({ ...x, top: x.top ? { ...profileOf(x.top[0]), points: x.top[1] } : null }));
+      json(res, 200, { open: open.length, callers, calls: db.log.length, nextSettle: next ? { id: next.id, question: next.question, at: next.resolvesAt } : null, activity, settled });
+      return true;
     }
     if (p === '/callout/api/config' && req.method === 'GET') { json(res, 200, { kyc: kycMode(), avatars: AVATARS, colors: COLORS, ranks: RANKS }); return true; }
     if (p === '/callout/api/me' && req.method === 'GET') {
