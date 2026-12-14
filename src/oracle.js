@@ -467,8 +467,9 @@ export async function handleOracle(req, res, url) {
     }
     if (p === '/callout/api/duel' && req.method === 'GET') {
       const m = db.markets.find((x) => x.id === url.searchParams.get('market'));
-      const vs = findUser(url.searchParams.get('vs'));
-      if (!m || !vs) throw new Error('Unknown question or caller');
+      if (!m) throw new Error('Unknown question');
+      const vs = url.searchParams.get('vs') ? findUser(url.searchParams.get('vs')) : null;
+      if (!vs) { json(res, 200, { market: pub(m, u?.id), challenger: null }); return true; }
       const theirs = db.tips[m.id]?.[vs];
       const mine = u ? db.tips[m.id]?.[u.id] : null;
       const reveal = !!mine || !isOpen(m) || (u && u.id === vs);
