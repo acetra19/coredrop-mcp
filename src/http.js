@@ -47,6 +47,7 @@ const qrSvg = await QRCode.toString('https://mcp.coredrop.fun/', { type: 'svg', 
 const LANDING = fs.readFileSync(path.join(HERE, 'landing.html'), 'utf8')
   .replaceAll('{{VERSION}}', SERVER_INFO.version).replace('{{QR}}', qrSvg);
 const STATIC = { '/og.jpg': 'image/jpeg', '/fonts/orbitron.ttf': 'font/ttf', '/fonts/sharetechmono.ttf': 'font/ttf' };
+for (const sz of [16, 32, 48, 64, 128, 256, 512]) STATIC[`/logos/dockie-${sz}.png`] = 'image/png';
 // Large media: streamed from public/media (not in git), with Range support (Safari/iOS needs it).
 const MEDIA = { '/speakcore.mp4': { file: path.join(PUBLIC, 'media', 'speakcore.mp4'), type: 'video/mp4' }, '/poster.jpg': { file: path.join(PUBLIC, 'media', 'poster.jpg'), type: 'image/jpeg' } };
 function sendMedia(req, res, m) {
@@ -81,7 +82,7 @@ const srv = http.createServer(async (req, res) => {
   if ((req.method === 'GET' || req.method === 'HEAD') && MEDIA[url.pathname]) return sendMedia(req, res, MEDIA[url.pathname]);
   if (req.method === 'GET' && staticCache[url.pathname]) {
     const f = staticCache[url.pathname];
-    res.writeHead(200, { 'content-type': f.t, 'cache-control': 'public, max-age=86400' });
+    res.writeHead(200, { 'content-type': f.t, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' });
     return res.end(f.b);
   }
   if (url.pathname === '/corepass/tx-callback' && req.method === 'POST') {
