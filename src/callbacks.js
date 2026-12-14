@@ -8,7 +8,12 @@ const MAX = 5000;
 const store = new Map();
 
 export const newRequestId = () => randomBytes(12).toString('hex');
-export const callbackUrl = (id) => `${PUBLIC_BASE}/corepass/tx-callback?req=${id}`;
+// The CorePass app cannot reach some hosts (it failed against our Hetzner VPS), so callbacks can go through a relay
+// (dockie.coredrop.fun/cp/* on Railway proxies to this server). Self-hosters leave CALLBACK_BASE_URL unset.
+// Read lazily: http.js loads .env after the imports have been evaluated.
+const relay = () => (process.env.CALLBACK_BASE_URL || '').replace(/\/$/, '');
+export const callbackUrl = (id) => relay() ? `${relay()}/tx?req=${id}` : `${PUBLIC_BASE}/corepass/tx-callback?req=${id}`;
+export const loginCallbackUrl = () => relay() ? `${relay()}/login` : `${PUBLIC_BASE}/quest/login-callback`;
 export const isRequestId = (id) => /^[0-9a-f]{24}$/.test(String(id || ''));
 
 export function remember(id, info) {

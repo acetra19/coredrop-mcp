@@ -9,7 +9,7 @@ import {
 import { explainTx, recentActivity } from './explain.js';
 import { resolveRecipient } from './names.js';
 import { aiCode } from './quest.js';
-import { openQuestions } from './oracle.js';
+import { openQuestions, questionContext } from './oracle.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId, PUBLIC_BASE } from './callbacks.js';
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
@@ -197,6 +197,14 @@ export function registerTools(server) {
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async () => ok({ questions: openQuestions(), howToPlay: 'Log in with CorePass on https://dockie.coredrop.fun/callout/ and make your call. Points are averaged over the time a question is open, so early, right and updated calls score best.' })));
+
+  server.registerTool('callout_context', {
+    title: 'CalloutCore question facts',
+    description: 'Live facts for one CalloutCore question (current on-chain or market value, threshold, time left, 30-day XCB range where relevant), '
+      + 'so you can help the user think it through. The crowd stays hidden on purpose. Do not make the call for the user.',
+    inputSchema: { id: z.string().describe('Question id from callout_questions') },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, wrap(async ({ id }) => ok(await questionContext(id))));
 
   server.registerTool('core_quest_code', {
     title: 'Core License quest code',

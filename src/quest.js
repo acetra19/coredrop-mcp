@@ -8,10 +8,10 @@ import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 import { rpc, hexToBig, hexToNum, eventTopic, SEL, TOPIC_TRANSFER } from './core.js';
 import { BURN, adminOk } from './wall.js';
+import { callbackUrl, loginCallbackUrl } from './callbacks.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.QUEST_DATA || path.join(HERE, '..', 'data', 'quest.json');
-const PUBLIC = (process.env.PUBLIC_BASE_URL || 'https://mcp.coredrop.fun').replace(/\/$/, '');
 const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6';
 const TOPIC_APPROVAL = eventTopic('Approval(address,address,uint256)');
 const X_TAG = (process.env.QUEST_X_TAG || '#dOckie').toLowerCase();
@@ -172,7 +172,7 @@ async function practice(kind) {
   const price = hexToBig(await rpc('xcb_energyPrice')).toString();
   const amount = kind === 'approve' ? (10n ** 18n) : 0n;
   const data = SEL.approve + BURN.padStart(64, '0') + amount.toString(16).padStart(64, '0');
-  const uri = `corepass:tx/?val=0&to=${DOCKIE}&data=${data}&ep=${price}&el=60000&conn=${encodeURIComponent(PUBLIC + '/corepass/tx-callback?req=' + crypto.randomBytes(12).toString('hex'))}&type=callback`;
+  const uri = `corepass:tx/?val=0&to=${DOCKIE}&data=${data}&ep=${price}&el=60000&conn=${encodeURIComponent(callbackUrl(crypto.randomBytes(12).toString('hex')))}&type=callback`;
   return { corepass: uri, qr: await QRCode.toString(uri, { type: 'svg', margin: 1, color: { dark: '#020617', light: '#ffffff' } }) };
 }
 
@@ -194,8 +194,14 @@ export async function handleQuest(req, res, url) {
     if (p === '/quest/api/login' && req.method === 'POST') {
       const session = crypto.randomBytes(16).toString('hex');
       loginSessions.set(session, { status: 'pending', at: Date.now() });
-      const uri = `corepass:login?sess=${session}&conn=${encodeURIComponent(PUBLIC + '/quest/login-callback')}&type=callback`;
-      json(res, 200, { session, corepass: uri, qr: await QRCode.toString(uri, { type: 'svg', margin: 1, color: { dark: '#020617', light: '#ffffff' } }) });
+      // QR (scanned from another device): CorePass POSTs to the callback. The "/" after login matters: without it CorePass reports "Invalid Core ID".
+      const uri = `corepass:login/?sess=${session}&conn=${encodeURIComponent(loginCallbackUrl())}&type=callback`;
+      // Same phone: app-link, CorePass sends the browser back to the page with ?signature&session&coreID, the page posts them to the callback.
+      const back = new URL(String(url.searchParams.get('return') || 'https://dockie.coredrop.fun/license/'));
+      if (back.protocol !== 'https:' || !/(^|\.)coredrop\.fun$/.test(back.hostname)) throw new Error('bad return url');
+      back.search = ''; back.hash = '';
+      const app = `corepass:login/?sess=${session}&conn=${encodeURIComponent(back.toString())}&type=app-link`;
+      json(res, 200, { session, corepass: uri, app, qr: await QRCode.toString(uri, { type: 'svg', margin: 1, color: { dark: '#020617', light: '#ffffff' } }) });
       return true;
     }
     if (p === '/quest/login-callback' && req.method === 'POST') {
