@@ -13,7 +13,8 @@ An [MCP](https://modelcontextprotocol.io) server that lets Claude, ChatGPT, Curs
 | `core_get_account` | XCB balance, tx count, balances of all tokens in the official registry |
 | `core_token_info` / `core_token_balance` | CBC20 metadata and balances (address or registry ticker such as CTN, EURX) |
 | `core_list_tokens` | Official Core token registry |
-| `core_get_transaction` | Status, fee, decoded call and token transfers |
+| `core_get_transaction` | Explains a transaction in plain words ("You swapped 51 CTN for 5,057 dOckie in the dOckie/CTN pool"): transfers, swaps, liquidity, approvals, mints/burns, fee, time; names instead of hex |
+| `core_recent_activity` | What happened in a wallet lately: token transfers in and out, newest first, with time and counterparty names |
 | `core_get_block` | Block details |
 | `core_read_contract` | Any view function, with Core SHA3-256 selectors |
 | `core_pool_info` | Reserves and spot price of a Uniswap-V2-style pair |

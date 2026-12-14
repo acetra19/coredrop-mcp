@@ -6,6 +6,7 @@ import {
   rpc, checkAddress, requireAddress, callContract, tokenMeta, registry, resolveToken,
   formatUnits, parseUnits, hexToNum, hexToBig, XCB_DECIMALS, SEL, TOPIC_TRANSFER, NETWORKS,
 } from './core.js';
+import { explainTx, recentActivity } from './explain.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId, PUBLIC_BASE } from './callbacks.js';
 
 const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
@@ -134,11 +135,16 @@ export function registerTools(server) {
 
   server.registerTool('core_get_transaction', {
     title: 'Transaction details',
-    description: 'Looks up a Core transaction: status, sender, recipient, XCB value, fee, decoded token transfers.',
-    inputSchema: { hash: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/, 'A transaction hash has 64 hex characters') },
+    description: 'Looks up a Core transaction and explains it in plain language: who sent what to whom, swaps, liquidity, approvals, '
+      + 'mints/burns, fee and time. Use "summary" to answer the user; pass viewer (their address) so it says "you".',
+    inputSchema: {
+      hash: z.string().regex(/^(0x)?[0-9a-fA-F]{64}$/, 'A transaction hash has 64 hex characters'),
+      viewer: z.string().optional().describe("The user's own address, so the summary says \"you\""),
+    },
     annotations: { readOnlyHint: true, openWorldHint: true },
-  }, wrap(async ({ hash }) => {
+  }, wrap(async ({ hash, viewer }) => {
     const h = hash.startsWith('0x') ? hash : '0x' + hash;
+    const me = viewer ? requireAddress(viewer, 'viewer') : null;
     const [tx, rc] = await Promise.all([rpc('xcb_getTransactionByHash', [h]), rpc('xcb_getTransactionReceipt', [h])]);
     if (!tx) return ok({ hash: h, found: false, note: 'Not found: wrong hash, or not yet broadcast/known to the node.' });
     const out = {
@@ -174,7 +180,29 @@ export function registerTools(server) {
       });
     }
     if (transfers.length) out.tokenTransfers = transfers;
-    return ok(out);
+    const ex = await explainTx(tx, rc, me);
+    if (ex.call) out.call = { ...out.call, ...ex.call };
+    const blk = tx.blockNumber ? await rpc('xcb_getBlockByNumber', [tx.blockNumber, false]).catch(() => null) : null;
+    if (blk) out.time = new Date(hexToNum(blk.timestamp) * 1000).toISOString();
+    return ok({ summary: ex.summary, ...out, events: ex.events.length ? ex.events : undefined });
+  }));
+
+  server.registerTool('core_recent_activity', {
+    title: 'Recent wallet activity',
+    description: 'What happened in a wallet lately, in plain words: tokens sent and received (newest first) with time and counterparty names. '
+      + 'Covers CBC20 token transfers; plain XCB transfers leave no logs and are not listed (use core_get_account for the XCB balance).',
+    inputSchema: {
+      address: addressArg,
+      limit: z.number().int().min(1).max(50).optional().describe('How many entries (default 15)'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, wrap(async ({ address, limit = 15 }) => {
+    const a = requireAddress(address);
+    const rows = await recentActivity(a, limit);
+    return ok({
+      address: a, entries: rows.length, activity: rows,
+      note: 'Token transfers only. Plain XCB transfers are not included. For details on one entry, call core_get_transaction with its tx and viewer = this address.',
+    });
   }));
 
   server.registerTool('core_get_block', {
@@ -334,7 +362,7 @@ export function registerTools(server) {
 
 export const SERVER_INFO = {
   name: 'coredrop-mcp',
-  version: '0.4.0',
+  version: '0.5.0',
 };
 
 export const INSTRUCTIONS = 'Read-only access to Core Blockchain (XCB) mainnet. Core uses 22-byte ICAN addresses '

@@ -36,8 +36,9 @@ export function registerPrompts(server) {
     argsSchema: { address: z.string().describe('Core address (cb…)') },
   }, ({ address }) => ({
     messages: [{ role: 'user', content: { type: 'text', text:
-      `Check the Core wallet ${address}. First validate the address with core_validate_address, then use core_get_account. `
-      + 'Give me a short overview in plain words: XCB balance, every token with its amount, and whether each token is in the official '
+      `Check the Core wallet ${address}. First validate the address with core_validate_address, then use core_get_account `
+      + 'and core_recent_activity (last 10 entries). '
+      + 'Give me a short overview in plain words: XCB balance, every token with its amount, what happened recently, and whether each token is in the official '
       + 'registry. Point out anything unusual (unknown tokens, a contract instead of a normal account). Keep it short.' } }],
   }));
 
@@ -47,7 +48,7 @@ export function registerPrompts(server) {
     argsSchema: { hash: z.string().describe('Transaction hash (0x…)') },
   }, ({ hash }) => ({
     messages: [{ role: 'user', content: { type: 'text', text:
-      `Explain Core transaction ${hash} using core_get_transaction. Tell me in plain words: did it succeed, who sent what to whom, `
+      `Explain Core transaction ${hash} using core_get_transaction (pass my address as viewer if you know it) and start from its "summary". Tell me in plain words: did it succeed, who sent what to whom, `
       + 'which tokens moved and how much, and what it cost in fees (XCB). If it called a contract, say what the call did. '
       + 'Use token symbols and human amounts, not raw numbers.' } }],
   }));

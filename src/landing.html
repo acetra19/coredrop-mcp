@@ -97,6 +97,7 @@ footer a{color:var(--cyan)}
  <div class="chat">
   <div class="q">What's in my wallet?</div><div class="a">XCB balance, every registry token, anything unusual</div>
   <div class="q">Did my payment go through?</div><div class="a">status, block, fee and the tokens that moved</div>
+  <div class="q">What happened in my wallet this week?</div><div class="a">"You swapped 51 CTN for 5,057 dOckie in the dOckie/CTN pool …"</div>
   <div class="q">Is this address correct before I send?</div><div class="a">ICAN checksum, network, account or contract</div>
   <div class="q">Is it safe to send 500 CTN to this address?</div><div class="a">verdict ok / caution / danger: fake tokens, lookalike addresses, balance</div>
   <div class="q">Who can move my tokens?</div><div class="a">active approvals, unlimited ones first, revoke with one scan</div>
@@ -147,7 +148,8 @@ footer a{color:var(--cyan)}
   <tr><td>core_preflight</td><td>Safety check before you send: wrong or unused address, fake lookalike tokens, address poisoning, balance and fee</td></tr>
   <tr><td>core_check_approvals</td><td>Who can move your tokens, unlimited approvals flagged, one-scan revoke via CorePass</td></tr>
   <tr><td>core_get_account</td><td>XCB balance, transaction count and all registry token balances</td></tr>
-  <tr><td>core_get_transaction</td><td>Status, fee, decoded call and token transfers</td></tr>
+  <tr><td>core_get_transaction</td><td>Any transaction explained in plain words: transfers, swaps, liquidity, approvals, fee</td></tr>
+  <tr><td>core_recent_activity</td><td>What happened in your wallet lately, newest first, with names instead of hex</td></tr>
   <tr><td>core_validate_address</td><td>ICAN checksum and network; account or contract</td></tr>
   <tr><td>core_token_info · core_token_balance</td><td>CBC20 metadata and balances, by address or ticker (CTN, EURX …)</td></tr>
   <tr><td>core_list_tokens</td><td>The official Core token registry</td></tr>
