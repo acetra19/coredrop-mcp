@@ -1,0 +1,23 @@
+{
+  "name": "coredrop-mcp",
+  "version": "0.3.0",
+  "description": "MCP server for Core Blockchain (XCB): read chain data and prepare PayTo payment requests. Read-only, no keys.",
+  "type": "module",
+  "bin": {
+    "coredrop-mcp": "src/stdio.js"
+  },
+  "scripts": {
+    "start": "node src/http.js",
+    "stdio": "node src/stdio.js",
+    "test": "node --test test/*.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  }
+}

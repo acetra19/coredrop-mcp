@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>coredrop MCP · Your AI speaks Core</title>
+<meta name="description" content="Free, read-only MCP connector that lets Claude, ChatGPT and Cursor read Core Blockchain and prepare CorePass payments. Your keys never leave CorePass.">
+<meta property="og:title" content="coredrop MCP · Your AI speaks Core">
+<meta property="og:description" content="Free, read-only connector: Claude, ChatGPT and Cursor read Core Blockchain and prepare CorePass payments.">
+<meta property="og:image" content="https://mcp.coredrop.fun/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#06080f">
+<style>
+@font-face{font-family:Orb;src:url(/fonts/orbitron.ttf);font-weight:400 900;font-display:swap}
+@font-face{font-family:Mono;src:url(/fonts/sharetechmono.ttf);font-display:swap}
+:root{--bg:#06080f;--panel:#0d1326;--cyan:#00f0ff;--mag:#ff2ea0;--txt:#e6f2ff;--dim:#7d90b0;--ok:#3cffaa}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;color:var(--txt);font:17px/1.6 system-ui,-apple-system,Segoe UI,sans-serif;
+ background:
+  radial-gradient(ellipse at 50% -10%,rgba(0,240,255,.08),transparent 60%),
+  var(--bg);min-height:100vh}
+.grid{position:fixed;left:0;right:0;bottom:0;height:42vh;pointer-events:none;z-index:0;opacity:.22;
+ background:
+  linear-gradient(to top,transparent,var(--bg) 92%),
+  repeating-linear-gradient(90deg,rgba(0,240,255,.22) 0 1px,transparent 1px 64px),
+  repeating-linear-gradient(0deg,rgba(0,240,255,.22) 0 1px,transparent 1px 40px);
+ transform:perspective(420px) rotateX(58deg);transform-origin:bottom}
+
+main{position:relative;z-index:1;max-width:980px;margin:0 auto;padding:22px 20px 80px}
+.hud{display:flex;justify-content:space-between;font:13px Mono,monospace;color:var(--dim);letter-spacing:.08em}
+.hud b{color:var(--cyan);font-weight:400}.hud i{color:var(--mag);font-style:normal}
+h1{font:900 clamp(44px,10vw,96px)/1 Orb,system-ui;margin:56px 0 10px;letter-spacing:.01em}
+h1 span{color:var(--cyan)}
+.tag{font:600 clamp(19px,3.6vw,26px)/1.3 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--txt);margin:0 0 18px;letter-spacing:.01em}
+.lead{max-width:640px;color:#c5d6ef;font-size:18px}
+.endpoint{margin:28px 0 8px;display:flex;align-items:stretch;border:2px solid var(--cyan);background:rgba(13,19,38,.9);border-radius:10px;overflow:hidden}
+.endpoint code{flex:1;font:clamp(15px,3.8vw,24px) Mono,monospace;color:var(--cyan);padding:16px 18px;overflow-wrap:anywhere}
+.endpoint button{font:700 15px system-ui,sans-serif;letter-spacing:.04em;border:0;background:var(--cyan);color:var(--bg);padding:0 22px;cursor:pointer}
+.endpoint button.done{background:var(--ok)}
+.hint{font:13px Mono,monospace;color:var(--dim)}
+h2{font:700 clamp(22px,4.4vw,30px)/1.25 system-ui,-apple-system,Segoe UI,sans-serif;margin:64px 0 6px}
+h2 small{display:block;font:13px Mono,monospace;color:var(--cyan);letter-spacing:.12em;margin-bottom:6px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:20px}
+.card{background:rgba(13,19,38,.88);border:1px solid rgba(0,240,255,.25);padding:18px 18px 16px;border-radius:10px}
+.card h3{font:700 17px system-ui,sans-serif;margin:0 0 6px;color:var(--cyan)}
+.card p{margin:0;color:#b9cae3;font-size:15.5px}
+
+.chat{display:flex;flex-direction:column;gap:12px;margin-top:20px;max-width:720px}
+.q{align-self:flex-end;border:1px solid rgba(0,240,255,.6);background:var(--panel);padding:9px 16px;border-radius:14px 14px 2px 14px}
+.a{font:14.5px Mono,monospace;color:var(--ok)}
+.a::before{content:"> "}
+code.k{font:14px Mono,monospace;color:var(--cyan);background:rgba(0,240,255,.08);padding:1px 6px}
+.tools{width:100%;border-collapse:collapse;margin-top:16px;font-size:15px}
+.tools td{border-bottom:1px solid rgba(0,240,255,.15);padding:9px 8px;vertical-align:top}
+.tools td:first-child{font:14px Mono,monospace;color:var(--cyan);white-space:nowrap}
+.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0 0}
+.steps li{counter-increment:s;position:relative;padding-left:40px;margin:8px 0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:26px;height:26px;border:1px solid var(--cyan);border-radius:50%;
+ color:var(--cyan);font:700 13px system-ui,sans-serif;display:grid;place-items:center}
+pre{border-radius:8px;background:#050913;border:1px solid rgba(0,240,255,.25);padding:14px;overflow:auto;font:13.5px/1.5 Mono,monospace;color:#bfefff;margin:12px 0 0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.tabs button{font:600 14px system-ui,sans-serif;border-radius:8px;background:transparent;color:var(--dim);border:1px solid rgba(0,240,255,.3);padding:8px 14px;cursor:pointer}
+.tabs button.on{color:var(--bg);background:var(--cyan);border-color:var(--cyan)}
+.pane{display:none}.pane.on{display:block}
+.trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:18px}
+.trust div{font:700 16px system-ui,sans-serif;letter-spacing:.04em;border-radius:0 8px 8px 0;padding:14px 16px;border-left:3px solid var(--cyan);background:rgba(13,19,38,.8)}
+.trust div.x{border-color:var(--mag);color:var(--mag)}
+.trust div span{display:block;font:400 14px system-ui;color:#b9cae3;letter-spacing:0;margin-top:4px}
+.qr{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.qr svg{width:150px;height:150px}
+footer{margin-top:70px;padding-top:18px;border-top:1px solid rgba(0,240,255,.2);font:13px Mono,monospace;color:var(--dim)}
+footer a{color:var(--cyan)}
+@media (max-width:560px){.hud span:last-child{display:none}h1{margin-top:38px}.endpoint{flex-direction:column}.endpoint button{padding:12px}
+ .tools td{display:block;border:0;padding:2px 4px}.tools tr{display:block;border-bottom:1px solid rgba(0,240,255,.15);padding:8px 0}.tools td:first-child{white-space:normal}}
+</style>
+</head>
+<body>
+<div class="grid"></div>
+<main>
+ <div class="hud"><span><b>COREDROP // MCP</b> · v{{VERSION}}</span><span>NET: <i>CORE MAINNET</i> · MODE: READ</span></div>
+
+ <h1>coredrop <span>MCP</span></h1>
+ <p class="tag">Your AI speaks Core.</p>
+ <p class="lead">A free connector that lets <b>Claude</b>, <b>ChatGPT</b>, <b>Cursor</b> and other AI assistants read Core Blockchain and prepare CorePass payments. It only reads and prepares. Your keys never leave CorePass.</p>
+
+ <div class="endpoint"><code id="ep">https://mcp.coredrop.fun/mcp</code><button id="cp" type="button">COPY</button></div>
+ <div class="hint">Add this one link to your AI as a custom connector / remote MCP server. No account, no sign-up.</div>
+
+ <h2><small>01 // ASK</small>Ask in plain words</h2>
+ <div class="chat">
+  <div class="q">What's in my wallet?</div><div class="a">XCB balance, every registry token, anything unusual</div>
+  <div class="q">Did my payment go through?</div><div class="a">status, block, fee and the tokens that moved</div>
+  <div class="q">Is this address correct before I send?</div><div class="a">ICAN checksum, network, account or contract</div>
+  <div class="q">Send 10 CTN to this address.</div><div class="a">CorePass QR code, you confirm on your phone, the AI checks the chain</div>
+ </div>
+
+ <h2><small>02 // PAY</small>Payments stay in your hands</h2>
+ <ol class="steps">
+  <li>You tell your AI whom to pay and how much.</li>
+  <li>It checks the address and builds a <b>CorePass QR code</b>.</li>
+  <li>You scan it and confirm in CorePass, on your own phone.</li>
+  <li>Your AI finds the transaction on chain and confirms that it arrived.</li>
+ </ol>
+
+ <h2><small>03 // TRUST</small>Read and prepare. Nothing else.</h2>
+ <div class="trust">
+  <div>READS<span>Balances, tokens, transactions, blocks, contracts and pools, straight from public Core RPC.</span></div>
+  <div>PREPARES<span>Payment QR codes and links. You sign them yourself in CorePass.</span></div>
+  <div class="x">NEVER SENDS<span>No private keys, no custody, no signing. It cannot move funds on its own.</span></div>
+ </div>
+
+ <h2><small>04 // CONNECT</small>Add it to your assistant</h2>
+ <div class="tabs" role="tablist">
+  <button class="on" data-p="claude">Claude</button><button data-p="chatgpt">ChatGPT</button><button data-p="cursor">Cursor</button><button data-p="code">Claude Code</button>
+ </div>
+ <div class="pane on" id="p-claude"><ol class="steps">
+  <li>Open <b>Settings → Connectors</b>.</li>
+  <li>Choose <b>Add custom connector</b>, name it <code class="k">coredrop</code>, paste <code class="k">https://mcp.coredrop.fun/mcp</code>.</li>
+  <li>In a chat, enable it from the tools menu and ask about any Core address.</li>
+ </ol></div>
+ <div class="pane" id="p-chatgpt"><ol class="steps">
+  <li>Open <b>Settings → Apps &amp; Connectors</b> and turn on <b>Developer mode</b> under Advanced (custom connectors need it).</li>
+  <li>Create a connector with the URL <code class="k">https://mcp.coredrop.fun/mcp</code>, authentication: none.</li>
+  <li>Select it in a new chat and ask away.</li>
+ </ol></div>
+ <div class="pane" id="p-cursor"><p>Add to <code class="k">~/.cursor/mcp.json</code> (or the project's <code class="k">.cursor/mcp.json</code>):</p>
+<pre>{
+  "mcpServers": {
+    "coredrop": { "url": "https://mcp.coredrop.fun/mcp" }
+  }
+}</pre></div>
+ <div class="pane" id="p-code"><pre>claude mcp add --transport http coredrop https://mcp.coredrop.fun/mcp</pre></div>
+
+ <div class="qr">{{QR}}<div class="hint">Scan to open this page on your phone,<br>or share it with whoever runs your AI setup.</div></div>
+
+ <h2><small>05 // TOOLS</small>What your AI can use</h2>
+ <table class="tools">
+  <tr><td>core_get_account</td><td>XCB balance, transaction count and all registry token balances</td></tr>
+  <tr><td>core_get_transaction</td><td>Status, fee, decoded call and token transfers</td></tr>
+  <tr><td>core_validate_address</td><td>ICAN checksum and network; account or contract</td></tr>
+  <tr><td>core_token_info · core_token_balance</td><td>CBC20 metadata and balances, by address or ticker (CTN, EURX …)</td></tr>
+  <tr><td>core_list_tokens</td><td>The official Core token registry</td></tr>
+  <tr><td>core_payment_request</td><td>CorePass QR code for XCB or any token</td></tr>
+  <tr><td>core_payment_status</td><td>Finds the payment on chain and checks it matches the request</td></tr>
+  <tr><td>core_pool_info</td><td>Reserves and spot price of a liquidity pair</td></tr>
+  <tr><td>core_read_contract</td><td>Any view function, with Core's SHA3-256 selectors</td></tr>
+  <tr><td>core_get_block · core_network_status</td><td>Blocks, block height, energy price, transfer cost</td></tr>
+ </table>
+ <div class="cards">
+  <div class="card"><h3>Ready-made prompts</h3><p>Check wallet · Explain transaction · Prepare payment · Network status. They show up in your assistant's prompt menu.</p></div>
+  <div class="card"><h3>Core glossary built in</h3><p>ore, energy, ICAN, CTN, SHA3: your AI gets Core's units right instead of guessing from Ethereum.</p></div>
+ </div>
+
+ <footer>
+  coredrop MCP · free, read-only · Core Blockchain mainnet<br>
+  Independent community project, not affiliated with or endorsed by CoDeTech or the Core Foundation. Not financial advice.<br>
+  Status: <a href="/health">/health</a>
+ </footer>
+</main>
+<script>
+const b=document.getElementById('cp');
+b.onclick=async()=>{try{await navigator.clipboard.writeText(document.getElementById('ep').textContent);b.textContent='COPIED';b.classList.add('done');setTimeout(()=>{b.textContent='COPY';b.classList.remove('done')},1600)}catch(e){getSelection().selectAllChildren(document.getElementById('ep'))}};
+document.querySelectorAll('.tabs button').forEach(t=>t.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===t));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+t.dataset.p))});
+</script>
+</body>
+</html>
