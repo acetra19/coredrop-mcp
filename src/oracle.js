@@ -242,7 +242,7 @@ function pub(m, uid) {
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: { ...crowd(m), ...(m.type === 'number' ? { dist: Object.values(db.tips[m.id] || {}).map((x) => x.value).sort((a, b) => a - b).slice(0, 300) } : {}) }, history: crowdSeries(m) }),
     bot: (mine || !isOpen(m)) && m.bot?.length ? { value: m.bot[m.bot.length - 1][1], why: m.bot[m.bot.length - 1][2], points: m.status === 'resolved' ? m.botScore : undefined, series: m.bot.map((x) => [x[0], x[1]]) } : m.bot?.length ? { hidden: true } : null,
     now: liveNow(m),
-    feed: feedFor(m.resolver?.kind || '') && m.resolver.kind !== 'burn_delta' ? { key: feedFor(m.resolver.kind), mcap: isMcap(m.resolver.kind) } : null, video: m.video || undefined,
+    feed: feedFor(m.resolver?.kind || '') && !/_delta$/.test(m.resolver.kind) ? { key: feedFor(m.resolver.kind), mcap: isMcap(m.resolver.kind) } : null, video: m.video || undefined,
     reasons: (mine || !isOpen(m)) ? reasonsOf(m, uid) : undefined, reasonCount: Object.values(db.reasons?.[m.id] || {}).filter((r) => r.status === 'ok').length,
     mine: mine ? { value: mine.value, updates: segments(m, uid).length - 1, points: m.status === 'resolved' ? pointsFor(m, uid) : undefined } : null,
   };
@@ -926,7 +926,7 @@ export async function handleOracle(req, res, url) {
     }
     if (p === '/callout/api/series' && req.method === 'GET') {
       const key = url.searchParams.get('key'); const days = Math.min(400, Math.max(1, Number(url.searchParams.get('days')) || 30));
-      if (!['xcb', 'ctn', 'dockie', 'holders', 'burn', 'wall'].includes(key)) throw new Error('Unknown series');
+      if (!['xcb', 'ctn', 'dockie', 'holders', 'burn', 'wall', 'qpon'].includes(key)) throw new Error('Unknown series');
       const scale = url.searchParams.get('mcap') === '1' && (key === 'xcb' || key === 'ctn') ? supply()[key] : 1;
       json(res, 200, { key, mcap: scale !== 1, points: history(key, days, 160).map(([t, v]) => [t, roundV(v * scale)]), now: await live(key).then((v) => (v === null ? null : roundV(v * scale))) }); return true;
     }
