@@ -186,6 +186,7 @@ export async function botCall(m, measureNow) {
   const days = Math.max(0.05, (Date.parse(m.resolvesAt) - Date.now()) / 86400_000);
   const key = feedOf(k);
   if (k === 'token_listed') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already in the registry.' } : { value: 15, why: 'Not listed yet; registry additions are rare, so the bot starts low.' }; }
+  if (k === 'cmc_exchange') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already on CoinMarketCap.' } : now === 0 ? { value: 25, why: 'Not on CoinMarketCap yet, and the deadline is close.' } : null; }
   if (k.startsWith('yt_')) return { value: r.avg ? Math.round(r.avg) : null, why: r.avg ? `Average of the channel's recent ${r.format === 'short' ? 'shorts' : 'videos'}.` : 'No history for this channel yet.' };
   if (!key) return null;
   const cur = await live(key); if (cur === null) return null;

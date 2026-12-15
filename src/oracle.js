@@ -25,6 +25,8 @@ const SEED = [
     detail: 'Total dOckie sent to the burn address, as shown on the wall, at 31 Dec 2026, 23:59 CET. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'burn_total' } },
   { id: 'wall-10', type: 'yesno', question: 'Will the dOckie Wall have at least 10 posts by New Year?',
     detail: 'Counts visible posts at 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'wall_posts_at_least', n: 10 } },
+  { id: 'ping-cmc-2026', type: 'yesno', question: 'Will Ping Exchange be listed on CoinMarketCap by 31 December 2026?',
+    detail: 'Resolves YES if Ping (the exchange where XCB and CTN trade) appears in the CoinMarketCap exchange list by 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'cmc_exchange', match: 'ping' } },
   { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
     detail: 'XCB price on Ping (the exchange where XCB trades), median of the last hour before 31 Jan 2027, 23:59 CET. Closest guess wins.', closesAt: '2027-01-17T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'xcb_price' } },
 ];
@@ -192,12 +194,27 @@ function crowd(m) {
   return { tips: t.length, median: s[Math.floor(s.length / 2)] };
 }
 
+/** 1 if an exchange whose name or slug contains `match` is in CoinMarketCap's exchange list, 0 if not, null if CMC is unreachable. */
+async function cmcExchange(match) {
+  const want = String(match || '').toLowerCase(); if (!want) return null;
+  try {
+    let seen = 0;
+    for (const type of ['all', 'spot']) for (let start = 1; start <= 4001; start += 1000) {
+      const r = await fetch(`https://api.coinmarketcap.com/data-api/v3/exchange/listing?start=${start}&limit=1000&sortBy=score&sortType=desc&marketType=${type}`, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) break; const ex = (await r.json())?.data?.exchanges || []; seen += ex.length;
+      if (ex.some((e) => { const n = String(e.name || '').toLowerCase(), sl = String(e.slug || '').toLowerCase(); return n === want || n.startsWith(want + ' ') || sl === want || sl.startsWith(want + '-'); })) return 1;
+      if (ex.length < 1000) break;
+    }
+    return seen ? 0 : null;
+  } catch { return null; }
+}
+
 function categoryOf(m) {
   const k = m.resolver?.kind || '';
   if (k.startsWith('xcb')) return 'XCB';
   if (k.startsWith('ctn')) return 'CTN';
   if (k.startsWith('yt_')) return 'Video';
-  if (k === 'token_listed') return 'Listings';
+  if (k === 'token_listed' || k === 'cmc_exchange') return 'Listings';
   if (k.startsWith('dockie_price')) return 'Market';
   return 'dOckie';
 }
@@ -579,6 +596,7 @@ const roundV = (v) => (v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6);
 async function measure(r) {
   try {
     if (r.kind === 'token_listed') return await tokenListed(r.address);
+    if (r.kind === 'cmc_exchange') return await cmcExchange(r.match);
     if (r.kind === 'burn_delta') { const v = await live('burn'); return v === null ? null : v - (r.base || 0); }
     if (r.kind?.startsWith('yt_')) return null;
     const f = feedFor(r.kind || ''); if (!f) return null;
@@ -640,7 +658,7 @@ async function autoResolve() {
       if (Date.now() - Date.parse(m.resolvesAt) > 24 * 3600_000) { m.status = 'void'; m.voidReason = 'Data source unavailable for 24 h.'; save(); console.log('[callout] voided', m.id); }
       continue;
     }
-    m.outcome = m.type === 'yesno' ? (r.kind === 'token_listed' ? !!v : v >= r.n) : v;
+    m.outcome = m.type === 'yesno' ? (r.kind === 'token_listed' || r.kind === 'cmc_exchange' ? !!v : v >= r.n) : v;
     m.measured = v;
     m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); settle(m); save();
     console.log('[callout] auto-resolved', m.id, m.outcome);

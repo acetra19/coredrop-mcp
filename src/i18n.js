@@ -64,6 +64,8 @@ const Q = [
     ? `Postet jemand ${deAt('before', d(1))} auf der dOckie-Wand?` : `${d(1).ja}より前にdOckieウォールに誰かが投稿する？`, 1],
   [/^will the dOckie Wall have at least ([\d,]+) posts by (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Hat die dOckie-Wand ${deAt('by', d(2))} mindestens ${m[1].replace(/,/g, '.')} Posts?` : `${d(2).ja}までにdOckieウォールの投稿は${m[1]}件以上？`, 2],
+  [/^will Ping Exchange be listed on CoinMarketCap by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wird die Börse Ping ${deAt('by', d(1))} auf CoinMarketCap gelistet?` : `${d(1).ja}までにPing取引所はCoinMarketCapに掲載される？`, 1],
   [/^will dOckie be listed in the official Core token registry by (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wird dOckie ${deAt('by', d(1))} in die offizielle Core-Token-Liste aufgenommen?` : `${d(1).ja}までにdOckieは公式Coreトークンリストに掲載される？`, 1],
   [/^will the token (.+) be in the official Core token registry by (.+)\?$/i, (m, d, lang) => lang === 'de'
@@ -111,6 +113,7 @@ const S = [
   [/^Burned dOckie between (.+?) and the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Verbrannte dOckie zwischen ${d.de} und dem letzten Tag des Monats, 20:00 Uhr (Gesamtwert dann minus ${num(m[2], lang)} heute).` : `${d.ja}から月末日 20:00 (CET)までにバーンされたdOckie(その時点の合計から現在の${m[2]}を引いた量)。`; }],
   [/^Counts visible posts at (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Zählt die sichtbaren Posts am ${d.de}.` : `${d.ja}時点の表示中の投稿数。`; }],
   [/^Visible posts on the dOckie Wall at the resolution time\.$/, (m, lang) => (lang === 'de' ? 'Sichtbare Posts auf der dOckie-Wand zum Auflösezeitpunkt.' : '確定時刻のdOckieウォールの表示中の投稿数。')],
+  [/^Resolves YES if Ping \(the exchange where XCB and CTN trade\) appears in the CoinMarketCap exchange list by (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `JA, wenn Ping (die Börse, an der XCB und CTN gehandelt werden) bis zum ${d.de} in der Börsenliste von CoinMarketCap steht.` : `${d.ja}までにPing(XCBとCTNが取引される取引所)がCoinMarketCapの取引所リストに載ればYES。`; }],
   [/^Resolves YES if dOckie appears in the bchainhub well-known token list by (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `JA, wenn dOckie bis zum ${d.de} in der bchainhub-Token-Liste (well-known) steht.` : `${d.ja}までにdOckieがbchainhubのwell-knownトークンリストに載ればYES。`; }],
   [/^Resolves YES if the wall has at least ([\d,]+) posts by then \(now ([\d,]+)\)\.$/, (m, lang) => lang === 'de'
     ? `JA, wenn die Wand bis dahin mindestens ${num(m[1], lang)} Posts hat (aktuell ${num(m[2], lang)}).` : `その時点でウォールの投稿が${m[1]}件以上ならYES(現在${m[2]}件)。`],
@@ -141,6 +144,8 @@ const W = [
     ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag → etwa ${m[3]} bis dahin, Ziel ${m[4]}.` : `現在${m[1]}、傾向 +${m[2]}/日 → その時点で約${m[3]}、目標${m[4]}。`],
   [/^Now (.+?), trend \+([\d.]+)\/day over 14 days\.$/, (m, lang) => lang === 'de'
     ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag über 14 Tage.` : `現在${m[1]}、過去14日間の傾向 +${m[2]}/日。`],
+  [/^It is already on CoinMarketCap\.$/, (m, lang) => (lang === 'de' ? 'Sie steht schon auf CoinMarketCap.' : 'すでにCoinMarketCapに載っています。')],
+  [/^Not on CoinMarketCap yet, and the deadline is close\.$/, (m, lang) => (lang === 'de' ? 'Noch nicht auf CoinMarketCap, und die Frist ist knapp.' : 'まだCoinMarketCapになく、期限も近いです。')],
   [/^It is already in the registry\.$/, (m, lang) => (lang === 'de' ? 'Er steht schon in der Liste.' : 'すでにリストに載っています。')],
   [/^Not listed yet; registry additions are rare, so the bot starts low\.$/, (m, lang) => (lang === 'de' ? 'Noch nicht gelistet; neue Einträge sind selten, deshalb startet der Bot niedrig.' : 'まだ未掲載。追加はまれなのでBotは低めからスタート。')],
   [/^Average of the channel's recent (shorts|videos)\.$/, (m, lang) => (lang === 'de' ? `Durchschnitt der letzten ${m[1] === 'shorts' ? 'Shorts' : 'Videos'} des Kanals.` : `チャンネルの最近の${m[1] === 'shorts' ? 'ショート' : '動画'}の平均。`)],
