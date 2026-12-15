@@ -256,6 +256,7 @@ function pub(m, uid) {
   const mine = uid ? db.tips[m.id]?.[uid] : null;
   return {
     id: m.id, no: m.no, pin: m.pin || undefined, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
+    createdAt: m.createdAt,
     status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : m.status === 'void' ? 'void' : 'closed', voidReason: m.status === 'void' ? m.voidReason || 'Cancelled' : undefined, auto: m.resolver?.kind !== 'manual',
     outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: { ...crowd(m), ...(m.type === 'number' ? { dist: Object.values(db.tips[m.id] || {}).map((x) => x.value).sort((a, b) => a - b).slice(0, 300) } : {}) }, history: crowdSeries(m) }),
@@ -464,8 +465,10 @@ const refDb = () => (db.ref ||= { codes: {}, by: {} });
 const refCode = (id) => crypto.createHmac('sha256', process.env.QUEST_SECRET || 'callout-ref').update('ref:' + id).digest('hex').slice(0, 8);
 function refMine(id) {
   const R = refDb(); const code = refCode(id); if (R.codes[code] !== id) { R.codes[code] = id; save(); }
-  const friends = Object.entries(R.by).filter(([, e]) => e.ref === id).map(([fid, e]) => ({ name: profileOf(fid).name, calls: Math.min(e.calls || 0, REF.calls()), status: e.status || 'counting' }));
-  return { code, link: APP + '?ref=' + code, reward: REF.reward(), need: REF.calls(), max: REF.max(), friends, invitedBy: R.by[id] ? profileOf(R.by[id].ref).name : null };
+  const mine = Object.entries(R.by).filter(([, e]) => e.ref === id);
+  const friends = mine.map(([fid, e]) => ({ name: profileOf(fid).name, calls: Math.min(statsOf(fid, monthKey(new Date().toISOString())).calls, REF.calls()), status: e.status || 'counting', at: e.at })).sort((a, b) => b.calls - a.calls);
+  const earned = mine.filter(([, e]) => e.status === 'ok').reduce((a, [, e]) => a + (e.amount || 0), 0);
+  return { code, link: APP + '?ref=' + code, reward: REF.reward(), need: REF.calls(), max: REF.max(), friends, earned, visits: R.visits?.[code] || 0, invitedBy: R.by[id] ? profileOf(R.by[id].ref).name : null };
 }
 function refClaim(uid, code) {
   const R = refDb(); const owner = R.codes[String(code || '').toLowerCase()];
@@ -479,6 +482,8 @@ function refClaim(uid, code) {
   return { ok: true, by: profileOf(owner).name };
 }
 let refBusy = false;
+const refSeen = new Map(); // visit dedupe, in memory
+setInterval(() => { const t = Date.now() - 86400_000; for (const [k, v] of refSeen) if (v < t) refSeen.delete(k); }, 3600_000).unref();
 async function refRound() {
   if (refBusy) return; refBusy = true;
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -1075,6 +1080,12 @@ export async function handleOracle(req, res, url) {
     if (p === '/callout/api/ref' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       const b = await readJson(req); json(res, 200, refClaim(u.id, b.code)); return true;
+    }
+    if (p === '/callout/api/ref/visit' && req.method === 'POST') { // link opened: once per connection and code per day
+      const code = String(url.searchParams.get('code') || '').toLowerCase(); const R = refDb();
+      if (R.codes[code]) { const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(); const k = code + '|' + crypto.createHash('sha256').update('rv:' + ip).digest('hex').slice(0, 16);
+        const now = Date.now(); if (!(refSeen.get(k) > now - 86400_000)) { refSeen.set(k, now); (R.visits ||= {})[code] = (R.visits[code] || 0) + 1; save(); } }
+      res.writeHead(204, { 'access-control-allow-origin': '*' }); res.end(); return true;
     }
     if (p === '/callout/api/ref/qr' && req.method === 'GET') {
       const code = String(url.searchParams.get('code') || '').toLowerCase(); if (!refDb().codes[code]) { json(res, 404, { error: 'not found' }); return true; }
