@@ -13,7 +13,7 @@ import { calloutRead as R } from './oracle.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FONTS = ['unbounded-800.ttf', 'unbounded-600.ttf', 'inter-500.ttf', 'inter-700.ttf'].map((f) => path.join(HERE, '..', 'public', 'fonts', f));
 const LOGO = 'data:image/png;base64,' + fs.readFileSync(path.join(HERE, '..', 'public', 'logos', 'dockie-128.png')).toString('base64');
-const APP = 'https://dockie.coredrop.fun/callout/';
+const APP = 'https://callout.coredrop.fun/';
 const SELF = (process.env.PUBLIC_BASE_URL || 'https://mcp.coredrop.fun').replace(/\/$/, '');
 const CAT = { XCB: '#38bdf8', CTN: '#60a5fa', dOckie: '#facc15', Market: '#a78bfa', Listings: '#34d399', Video: '#f472b6' };
 
@@ -46,7 +46,7 @@ function frame(inner, accent = '#facc15') {
   <text x="128" y="85" font-family="Unbounded" font-weight="800" font-size="30" fill="#ffffff">Callout<tspan fill="#facc15">Core</tspan></text>
   <text x="1140" y="84" text-anchor="end" font-family="Inter" font-weight="500" font-size="22" fill="#a1a1aa">free predictions about Core · settled by the chain</text>
   ${inner}
-  <text x="60" y="590" font-family="Inter" font-weight="700" font-size="24" fill="#facc15">dockie.coredrop.fun/callout</text>
+  <text x="60" y="590" font-family="Inter" font-weight="700" font-size="24" fill="#facc15">callout.coredrop.fun</text>
   </svg>`;
 }
 const avatarSvg = (p, cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${p.color}" fill-opacity="0.18" stroke="${p.color}" stroke-width="6"/>

@@ -26,7 +26,7 @@ export const QUESTS = [
   { id: 'approve_revoke', level: 2, points: 40, title: 'Approve, then revoke', how: 'Give a test approval and take it back. The practice QRs below move no funds: they only set and remove a permission.', kind: 'chain' },
   { id: 'ai', level: 2, points: 40, title: 'Connect your AI to Core', how: 'Add https://mcp.coredrop.fun/mcp to Claude or ChatGPT and ask: "Give me my coredrop quest code for <your Core ID>". Enter the code here.', kind: 'code' },
   { id: 'x_post', level: 3, points: 30, title: 'Tell X about Core', how: `Post on X in your own words about Core or dOckie, include ${process.env.QUEST_X_TAG || '#dOckie'} and your personal code, then paste the link.`, kind: 'x' },
-  { id: 'callout', level: 3, points: 30, title: 'Make your first call on CalloutCore', how: 'Call what happens next on Core: free predictions, settled by the chain. Go to dockie.coredrop.fun/callout.', kind: 'chain' },
+  { id: 'callout', level: 3, points: 30, title: 'Make your first call on CalloutCore', how: 'Call what happens next on Core: free predictions, settled by the chain. Go to callout.coredrop.fun.', kind: 'chain' },
   { id: 'wall', level: 3, points: 30, title: 'Leave your mark on the dOckie Wall', how: 'Post a message on dockie.coredrop.fun/wall (burns 1,000 dOckie).', kind: 'chain' },
 ];
 export const LEVELS = [

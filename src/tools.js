@@ -192,11 +192,11 @@ export function registerTools(server) {
 
   server.registerTool('callout_questions', {
     title: 'CalloutCore open questions',
-    description: 'Lists the open questions on CalloutCore (dockie.coredrop.fun/callout), the free prediction game about Core Blockchain. '
+    description: 'Lists the open questions on CalloutCore (callout.coredrop.fun), the free prediction game about Core Blockchain. '
       + 'Calls are made by the user on that page after CorePass login; you can help them think a question through, but do not place calls for them.',
     inputSchema: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
-  }, wrap(async () => ok({ questions: openQuestions(), howToPlay: 'Log in with CorePass on https://dockie.coredrop.fun/callout/ and make your call. Points are averaged over the time a question is open, so early, right and updated calls score best.' })));
+  }, wrap(async () => ok({ questions: openQuestions(), howToPlay: 'Log in with CorePass on https://callout.coredrop.fun/ and make your call. Points are averaged over the time a question is open, so early, right and updated calls score best.' })));
 
   server.registerTool('callout_context', {
     title: 'CalloutCore question facts',

@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { authUser } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
+import { tr as i18n, LANGS } from './i18n.js';
 import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botName } from './telegram.js';
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
 import { rules as reasonRules, moderate, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
@@ -394,7 +395,7 @@ setInterval(() => payoutRound().catch((e) => console.log('[payout]', e.message))
 const payoutsPub = () => Object.values(db.payouts || {}).sort((a, b) => b.month.localeCompare(a.month)).map((r) => ({ month: r.month, status: r.status === 'blocked' ? 'paying' : r.status, pot: r.pot.amount, carry: r.pot.carry, qualified: r.pot.qualified, doneAt: r.doneAt, winners: r.items.map((i) => ({ name: i.name, place: i.place, amount: i.amount, tx: i.status === 'ok' ? i.tx : undefined, paid: i.status === 'ok' })) }));
 
 // ---------- Telegram (telegram.js): linking, results, payouts, closing reminders, public channel ----------
-const APP = 'https://dockie.coredrop.fun/callout/';
+const APP = 'https://callout.coredrop.fun/';
 const qLink = (m) => APP + '#q/' + encodeURIComponent(m.id);
 const PREFS = { results: 'Results when a question settles', payouts: 'Prize payouts', remind: 'Reminder 3 h before a question closes that you have not called' };
 const tgCodes = new Map(); // one-time link code -> { uid, exp }
@@ -736,17 +737,26 @@ export async function questionContext(id) {
   if (f) { const h = history(f, 30, 400).map((x) => x[1] * scaleOf(r.kind)); if (h.length > 1) ctx.last30d = { min: roundV(Math.min(...h)), max: roundV(Math.max(...h)), first: roundV(h[0]), last: roundV(h[h.length - 1]), changePct: Math.round(((h[h.length - 1] - h[0]) / h[0]) * 1000) / 10 }; }
   if (r.kind?.startsWith('yt_')) { ctx.video = m.video || 'not published yet'; if (r.avg) ctx.recentAverageViews = Math.round(r.avg); }
   if (m.status === 'resolved') ctx.outcome = m.outcome;
-  ctx.note = 'Facts only. Help the user reason; the user makes the call on https://dockie.coredrop.fun/callout/.';
+  ctx.note = 'Facts only. Help the user reason; the user makes the call on https://callout.coredrop.fun/.';
   return ctx;
 }
 
 /** Open questions for the MCP (crowd numbers stay hidden so AI answers do not herd callers). */
 export function openQuestions() {
-  return db.markets.filter(isOpen).map((m) => ({ id: m.id, question: m.question, type: m.type === 'yesno' ? 'probability 1-99 % yes' : 'number' + (m.unit ? ' (' + m.unit + ')' : ''), detail: m.detail, closes: m.closesAt, settles: m.resolvesAt, callers: crowd(m).tips, link: 'https://dockie.coredrop.fun/callout/' }));
+  return db.markets.filter(isOpen).map((m) => ({ id: m.id, question: m.question, type: m.type === 'yesno' ? 'probability 1-99 % yes' : 'number' + (m.unit ? ' (' + m.unit + ')' : ''), detail: m.detail, closes: m.closesAt, settles: m.resolvesAt, callers: crowd(m).tips, link: 'https://callout.coredrop.fun/' }));
 }
 
 // ---------- http ----------
-const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+// ?lang=de|ja: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
+const I18N_KEYS = { question: 'q', detail: 'd', why: 'w', example: 'q' };
+function translated(v, lang, depth = 0) {
+  if (depth > 8 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => translated(x, lang, depth + 1));
+  const o = {};
+  for (const [k, x] of Object.entries(v)) o[k] = typeof x === 'string' && I18N_KEYS[k] ? i18n(x, lang, I18N_KEYS[k]) : translated(x, lang, depth + 1);
+  return o;
+}
+const json = (res, code, body) => { if (res.lang && res.lang !== 'en') body = translated(body, res.lang); res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let n = 0; const ch = [];
@@ -759,6 +769,7 @@ function readJson(req) {
 export async function handleOracle(req, res, url) {
   const p = url.pathname;
   if (!p.startsWith('/callout')) return false;
+  { const l = url.searchParams.get('lang'); if (LANGS.includes(l)) res.lang = l; }
   try {
     const u = authUser(req);
     if (p === '/callout/api/markets' && req.method === 'GET') {

@@ -1,0 +1,158 @@
+// German and Japanese for the generated CalloutCore texts (questions, details, bot reasons).
+// Rule based on purpose: the texts come from a fixed set of templates, so fixed patterns translate them exactly,
+// for free and also for questions that already exist. Anything a rule does not know stays English.
+export const LANGS = ['en', 'de', 'ja'];
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MON3 = MONTHS.map((m) => m.slice(0, 3));
+const DE_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const DE_DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const JA_DAYS = ['月', '火', '水', '木', '金', '土', '日'];
+const mi = (name) => { const i = MONTHS.indexOf(name); return i >= 0 ? i : MON3.indexOf(name); };
+
+/** A date phrase as the English templates write it → { de, ja, kind } (kind: day | eom | full | ny | settle | other). */
+function date(d) {
+  let m;
+  if ((m = d.match(/^(\w+day) (\d+) (\w+), (\d\d:\d\d)$/)) && DAYS.includes(m[1]) && mi(m[3]) >= 0) {
+    const i = mi(m[3]), w = DAYS.indexOf(m[1]);
+    return { kind: 'day', de: `${DE_DAYS[w]}, ${m[2]}. ${DE_MONTHS[i]}, ${m[4]}`, ja: `${i + 1}月${m[2]}日(${JA_DAYS[w]}) ${m[4]}` };
+  }
+  if ((m = d.match(/^the end of (\w+) (\d{4})$/)) && mi(m[1]) >= 0) return { kind: 'eom', de: `Ende ${DE_MONTHS[mi(m[1])]} ${m[2]}`, ja: `${m[2]}年${mi(m[1]) + 1}月末` };
+  if ((m = d.match(/^(\d+) (\w+) (\d{4})$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日` };
+  if ((m = d.match(/^(\d+) (\w+) (\d{4}), (\d\d:\d\d) CET$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}, ${m[4]} Uhr`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日 ${m[4]} (CET)` };
+  if ((m = d.match(/^(\d+) (\w+)$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]}`, ja: `${mi(m[2]) + 1}月${m[1]}日` };
+  if (d === 'DATE') return { kind: 'full', de: 'DATE', ja: 'DATE' }; // template examples
+  if (d === 'New Year') return { kind: 'ny', de: 'Neujahr', ja: '年明け' };
+  if (d === 'the settle time') return { kind: 'settle', de: 'dem Auflösezeitpunkt', ja: '確定時刻' };
+  if (d === 'the last day of the month, 20:00 CET') return { kind: 'other', de: 'dem letzten Tag des Monats, 20:00 Uhr', ja: '月末日 20:00 (CET)' };
+  return null;
+}
+/** German preposition + date. */
+function deAt(prep, d) {
+  if (d.kind === 'eom') return (prep === 'at' ? '' : 'bis ') + d.de;
+  if (d.kind === 'ny') return prep === 'before' ? 'vor Neujahr' : 'bis Neujahr';
+  if (prep === 'by' || prep === 'until') return 'bis ' + (d.kind === 'full' ? 'zum ' : '') + d.de;
+  if (prep === 'before') return 'vor ' + d.de;
+  return 'am ' + d.de;
+}
+
+const PFX = { Daily: ['Täglich', '毎日'], Weekly: ['Wöchentlich', '毎週'], Monthly: ['Monatlich', '毎月'], 'End of week': ['Zum Wochenende', '週末'], 'End of month': ['Zum Monatsende', '月末'], 'End of year': ['Zum Jahresende', '年末'] };
+
+// Each rule: [regex on the English question without prefix, (match, L) => text] where L(i) gives the translated date of group i.
+const Q = [
+  [/^will 1 (XCB|CTN) cost at least (\$[\d.,]+)( \(today's price\))? (on|at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Kostet 1 ${m[1]} ${deAt(m[4], d(5))} mindestens ${m[2]}${m[3] ? ' (heutiger Kurs)' : ''}?`
+    : `${d(5).ja}に1 ${m[1]}は${m[2]}${m[3] ? '(現在値)' : ''}以上？`, 5],
+  [/^what will (XCB|CTN)'s market cap be (on|at) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie hoch ist die Marktkapitalisierung von ${m[1]} ${deAt(m[2], d(3))}?` : `${d(3).ja}の${m[1]}の時価総額は？`, 3],
+  [/^what will 1 (XCB|CTN) cost in USD on (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Was kostet 1 ${m[1]} ${deAt('on', d(2))} in USD?` : `${d(2).ja}の1 ${m[1]}の価格(USD)は？`, 2],
+  [/^will (XCB|CTN)'s market cap be at least (\$[\d.,]+M?) on (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Liegt die Marktkapitalisierung von ${m[1]} ${deAt('on', d(3))} bei mindestens ${m[2]}?` : `${d(3).ja}に${m[1]}の時価総額は${m[2]}以上？`, 3],
+  [/^how many dOckie holders will there be (on|at) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie viele dOckie-Halter gibt es ${deAt(m[1], d(2))}?` : `${d(2).ja}のdOckie保有者数は？`, 2],
+  [/^how much dOckie will be burned on the dOckie Wall (?:from now until|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie viel dOckie wird ${deAt('by', d(1))} auf der dOckie-Wand verbrannt?` : `${d(1).ja}までにdOckieウォールでバーンされるdOckieの量は？`, 1],
+  [/^will dOckie have at least ([\d,]+) holders (?:at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Hat dOckie ${deAt('at', d(2))} mindestens ${m[1].replace(/,/g, '.')} Halter?` : `${d(2).ja}にdOckieの保有者は${m[1]}以上？`, 2],
+  [/^will the dOckie Wall reach ([\d,]+) dOckie burned by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Erreicht die dOckie-Wand ${deAt('by', d(2))} ${m[1].replace(/,/g, '.')} verbrannte dOckie?` : `${d(2).ja}までにdOckieウォールのバーン量は${m[1]}に届く？`, 2],
+  [/^will at least ([\d,]+) dOckie be burned on the dOckie Wall by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Werden ${deAt('by', d(2))} mindestens ${m[1].replace(/,/g, '.')} dOckie auf der dOckie-Wand verbrannt?` : `${d(2).ja}までにdOckieウォールで${m[1]} dOckie以上がバーンされる？`, 2],
+  [/^will someone post on the dOckie Wall before (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Postet jemand ${deAt('before', d(1))} auf der dOckie-Wand?` : `${d(1).ja}より前にdOckieウォールに誰かが投稿する？`, 1],
+  [/^will the dOckie Wall have at least ([\d,]+) posts by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Hat die dOckie-Wand ${deAt('by', d(2))} mindestens ${m[1].replace(/,/g, '.')} Posts?` : `${d(2).ja}までにdOckieウォールの投稿は${m[1]}件以上？`, 2],
+  [/^will dOckie be listed in the official Core token registry by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wird dOckie ${deAt('by', d(1))} in die offizielle Core-Token-Liste aufgenommen?` : `${d(1).ja}までにdOckieは公式Coreトークンリストに掲載される？`, 1],
+  [/^will the token (.+) be in the official Core token registry by (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Steht der Token ${m[1]} ${deAt('by', d(2))} in der offiziellen Core-Token-Liste?` : `${d(2).ja}までにトークン${m[1]}は公式Coreトークンリストに載る？`, 2],
+  [/^how many views will the next (Short|video) on (.+) get in its first 24 hours\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie viele Aufrufe bekommt das nächste ${m[1] === 'Short' ? 'Short' : 'Video'} auf ${m[2]} in den ersten 24 Stunden?` : `${m[2]}の次の${m[1] === 'Short' ? 'ショート' : '動画'}は最初の24時間で何回再生される？`, 0],
+];
+
+function question(text, lang) {
+  let pfx = '', rest = text;
+  const p = text.match(/^(Daily|Weekly|Monthly|End of week|End of month|End of year): (.+)$/);
+  if (p) { pfx = PFX[p[1]][lang === 'de' ? 0 : 1] + (lang === 'de' ? ': ' : '：'); rest = p[2]; }
+  for (const [re, f, di] of Q) {
+    const m = rest.match(re); if (!m) continue;
+    const cache = {};
+    const d = (i) => (cache[i] ||= date(m[i]));
+    if (di && !d(di)) return text; // unknown date format: keep English
+    return pfx + f(m, d, lang);
+  }
+  return text;
+}
+
+const num = (s, lang) => (lang === 'de' ? s.replace(/,/g, '.') : s);
+const C3 = ['(?:XCB|CTN)'];
+// Detail sentences
+const S = [
+  [/^(Quick daily call: |Up or down\? )?(XCB|CTN) price on Ping \(the exchange where (?:XCB and CTN trade|XCB trades)\), median of the last hour before (.+?)(, vs\. the price when this question opened)?\.$/, (m, lang) => {
+    const d = date(m[3]); if (!d) return null;
+    return lang === 'de'
+      ? `${m[1] ? (m[1].startsWith('Quick') ? 'Schneller Tagestipp: ' : 'Hoch oder runter? ') : ''}${m[2]}-Kurs auf Ping (der Börse, an der XCB und CTN gehandelt werden), Median der letzten Stunde vor ${d.kind === 'settle' ? d.de : d.de}${m[4] ? ', verglichen mit dem Kurs beim Start dieser Frage' : ''}.`
+      : `${m[1] ? (m[1].startsWith('Quick') ? 'デイリー予想：' : '上がる？下がる？ ') : ''}Ping(XCBとCTNが取引される取引所)の${m[2]}価格、${d.ja}前の直近1時間の中央値${m[4] ? '。この質問が始まった時点の価格と比較' : ''}。`;
+  }],
+  [/^(XCB|CTN) price on Ping \(median of the last hour\) at (.+)\.$/, (m, lang) => { const d = date(m[2]); if (!d) return null; return lang === 'de' ? `${m[1]}-Kurs auf Ping (Median der letzten Stunde) ${d.kind === 'settle' ? 'zum Auflösezeitpunkt' : 'am ' + d.de}.` : `${d.ja}時点のPingでの${m[1]}価格(直近1時間の中央値)。`; }],
+  [/^Market cap = (XCB|CTN) price on Ping \(median of the last hour\) × circulating supply \(([\d,]+) (XCB|CTN)\)\.$/, (m, lang) => lang === 'de'
+    ? `Marktkapitalisierung = ${m[1]}-Kurs auf Ping (Median der letzten Stunde) × Umlaufmenge (${num(m[2], lang)} ${m[3]}).` : `時価総額 = Pingでの${m[1]}価格(直近1時間の中央値) × 流通量(${m[2]} ${m[3]})。`],
+  [/^Today: (.+)\.$/, (m, lang) => (lang === 'de' ? `Heute: ${m[1]}.` : `現在：${m[1]}。`)],
+  [/^Now ([\d,]+)\.$/, (m, lang) => (lang === 'de' ? `Aktuell: ${num(m[1], lang)}.` : `現在：${m[1]}。`)],
+  [/^Closest (?:guess|call) wins\.$/, (m, lang) => (lang === 'de' ? 'Der genaueste Tipp gewinnt.' : '最も近い予想が勝ち。')],
+  [/^A new one opens every day\.$/, (m, lang) => (lang === 'de' ? 'Jeden Tag startet eine neue.' : '毎日新しい質問が始まります。')],
+  [/^A new weekly question opens every week\.$/, (m, lang) => (lang === 'de' ? 'Jede Woche startet eine neue.' : '毎週新しい質問が始まります。')],
+  [/^Addresses holding any dOckie, counted on chain( on the last day of the month, 20:00 CET)?\.$/, (m, lang) => lang === 'de'
+    ? `Adressen, die dOckie halten, auf der Kette gezählt${m[1] ? ' am letzten Tag des Monats, 20:00 Uhr' : ''}.` : `dOckieを保有するアドレス数(オンチェーンで集計${m[1] ? '、月末日 20:00 CET' : ''})。`],
+  [/^Addresses holding any dOckie, counted from the token's on-chain transfers \(burn address excluded\)\.$/, (m, lang) => lang === 'de'
+    ? 'Adressen, die dOckie halten, gezählt aus den Überweisungen auf der Kette (ohne Burn-Adresse).' : 'dOckieを保有するアドレス数(オンチェーンの送金から集計、バーンアドレスを除く)。'],
+  [/^Burned dOckie between (.+?) and the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Verbrannte dOckie zwischen ${d.de} und dem letzten Tag des Monats, 20:00 Uhr (Gesamtwert dann minus ${num(m[2], lang)} heute).` : `${d.ja}から月末日 20:00 (CET)までにバーンされたdOckie(その時点の合計から現在の${m[2]}を引いた量)。`; }],
+  [/^Counts visible posts at (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Zählt die sichtbaren Posts am ${d.de}.` : `${d.ja}時点の表示中の投稿数。`; }],
+  [/^Visible posts on the dOckie Wall at the resolution time\.$/, (m, lang) => (lang === 'de' ? 'Sichtbare Posts auf der dOckie-Wand zum Auflösezeitpunkt.' : '確定時刻のdOckieウォールの表示中の投稿数。')],
+  [/^Resolves YES if dOckie appears in the bchainhub well-known token list by (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `JA, wenn dOckie bis zum ${d.de} in der bchainhub-Token-Liste (well-known) steht.` : `${d.ja}までにdOckieがbchainhubのwell-knownトークンリストに載ればYES。`; }],
+  [/^Resolves YES if the wall has at least ([\d,]+) posts by then \(now ([\d,]+)\)\.$/, (m, lang) => lang === 'de'
+    ? `JA, wenn die Wand bis dahin mindestens ${num(m[1], lang)} Posts hat (aktuell ${num(m[2], lang)}).` : `その時点でウォールの投稿が${m[1]}件以上ならYES(現在${m[2]}件)。`],
+  [/^A post burns 1,000 dOckie\.$/, (m, lang) => (lang === 'de' ? 'Ein Post verbrennt 1.000 dOckie.' : '1回の投稿で1,000 dOckieがバーンされます。')],
+  [/^Total dOckie sent to the burn address(, as shown on the wall)?(?:,? at (.+?))?\.$/, (m, lang) => { const d = m[2] ? date(m[2]) : null; if (m[2] && !d) return null; return lang === 'de' ? `Gesamtmenge dOckie, die an die Burn-Adresse ging${m[1] ? ' (wie auf der Wand angezeigt)' : ''}${d ? ', am ' + d.de : ''}.` : `${d ? d.ja + '時点で' : ''}バーンアドレスに送られたdOckieの合計${m[1] ? '(ウォールの表示どおり)' : ''}。`; }],
+  [/^Checked against coreblockchain\.net\/\.well-known\/tokens\.$/, (m, lang) => (lang === 'de' ? 'Geprüft mit coreblockchain.net/.well-known/tokens.' : 'coreblockchain.net/.well-known/tokensで確認。')],
+];
+function details(text, lang) {
+  const parts = String(text || '').split(/(?<=\.)\s+(?=[A-Z])/);
+  const out = [];
+  for (const p of parts) {
+    let done = null;
+    for (const [re, f] of S) { const m = p.match(re); if (m) { done = f(m, lang); break; } }
+    if (done === null) return text; // one unknown sentence: keep the whole text English rather than mixing
+    out.push(done);
+  }
+  return out.join(lang === 'ja' ? '' : ' ');
+}
+void C3;
+
+const W = [
+  [/^Now (.+?), (has to hold that level|needs ([+-]?[\d.]+) %) in (\d+) (h|days); typical daily move ±([\d.]+) %\.$/, (m, lang) => lang === 'de'
+    ? `Aktuell ${m[1]}, ${m[3] === undefined ? 'muss das Niveau halten' : 'braucht ' + m[3].replace('.', ',') + ' %'} in ${m[4]} ${m[5] === 'h' ? 'Std.' : 'Tagen'}; typische Tagesbewegung ±${m[6].replace('.', ',')} %.`
+    : `現在${m[1]}。${m[4]}${m[5] === 'h' ? '時間' : '日'}で${m[3] === undefined ? 'この水準を維持する必要あり' : m[3] + '%の変動が必要'}。1日の典型的な変動は±${m[6]}%。`],
+  [/^Random walk: best guess is today's (.+?); 2 in 3 chance between (.+?) and (.+?)\.$/, (m, lang) => lang === 'de'
+    ? `Zufallspfad: bester Tipp ist der heutige Wert ${m[1]}; mit 2 zu 3 Chance zwischen ${m[2]} und ${m[3]}.` : `ランダムウォーク：最善の予想は今日の${m[1]}。3回に2回は${m[2]}〜${m[3]}の範囲。`],
+  [/^Now (.+?), trend \+([\d.]+)\/day → about (.+?) by then, target (.+?)\.$/, (m, lang) => lang === 'de'
+    ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag → etwa ${m[3]} bis dahin, Ziel ${m[4]}.` : `現在${m[1]}、傾向 +${m[2]}/日 → その時点で約${m[3]}、目標${m[4]}。`],
+  [/^Now (.+?), trend \+([\d.]+)\/day over 14 days\.$/, (m, lang) => lang === 'de'
+    ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag über 14 Tage.` : `現在${m[1]}、過去14日間の傾向 +${m[2]}/日。`],
+  [/^It is already in the registry\.$/, (m, lang) => (lang === 'de' ? 'Er steht schon in der Liste.' : 'すでにリストに載っています。')],
+  [/^Not listed yet; registry additions are rare, so the bot starts low\.$/, (m, lang) => (lang === 'de' ? 'Noch nicht gelistet; neue Einträge sind selten, deshalb startet der Bot niedrig.' : 'まだ未掲載。追加はまれなのでBotは低めからスタート。')],
+  [/^Average of the channel's recent (shorts|videos)\.$/, (m, lang) => (lang === 'de' ? `Durchschnitt der letzten ${m[1] === 'shorts' ? 'Shorts' : 'Videos'} des Kanals.` : `チャンネルの最近の${m[1] === 'shorts' ? 'ショート' : '動画'}の平均。`)],
+  [/^No history for this channel yet\.$/, (m, lang) => (lang === 'de' ? 'Für diesen Kanal gibt es noch keine Daten.' : 'このチャンネルの履歴はまだありません。')],
+];
+function why(text, lang) {
+  for (const [re, f] of W) { const m = String(text || '').match(re); if (m) return f(m, lang); }
+  return text;
+}
+
+/** kind: 'q' (question) | 'd' (detail) | 'w' (bot reason) */
+export function tr(text, lang, kind) {
+  if (!text || (lang !== 'de' && lang !== 'ja')) return text;
+  try { return kind === 'q' ? question(text, lang) : kind === 'd' ? details(text, lang) : why(text, lang); } catch { return text; }
+}
