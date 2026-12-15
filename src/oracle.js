@@ -27,6 +27,15 @@ const SEED = [
     detail: 'Counts visible posts at 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'wall_posts_at_least', n: 10 } },
   { id: 'ping-cmc-2026', type: 'yesno', question: 'Will Ping Exchange be listed on CoinMarketCap by 31 December 2026?',
     detail: 'Resolves YES if Ping (the exchange where XCB and CTN trade) appears in the CoinMarketCap exchange list by 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'cmc_exchange', match: 'ping' }, pin: true },
+  // fun questions (15.12., Flo): all settle automatically, on chain or from the game itself
+  { id: 'fun-crowd-2026-12', type: 'number', unit: 'players', question: 'How many players will call this very question before Sunday 27 December, 23:59?',
+    detail: 'Counts the players with a call on this question when it closes. Yes, your call counts too. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-27T22:59:00Z', resolver: { kind: 'crowd_count', guess: 12 } },
+  { id: 'fun-lucky7-2026-12-20', type: 'yesno', question: 'Lucky 7: will the XCB price on Sunday 20 December, 20:00 end in a 7?',
+    detail: 'XCB price on Ping, median of the last hour before Sunday 20 December, 20:00, rounded to 4 decimals. YES if the last digit is a 7 (like $0.0287).', closesAt: '2026-12-19T22:59:00Z', resolvesAt: '2026-12-20T19:00:00Z', resolver: { kind: 'digit_xcb', digit: 7 } },
+  { id: 'fun-block-20m3', type: 'yesno', question: 'Block race: will Core reach block 20,300,000 before New Year?',
+    detail: 'YES if block 20,300,000 is mined before 1 January 2027, 00:00 CET (Berlin), read straight from the chain. One block takes about 7.3 seconds, so it is close.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_by', n: 20300000 } },
+  { id: 'fun-nye-parity', type: 'yesno', question: 'New Year coin flip: will the first Core block of 2027 have an even number?',
+    detail: 'The first block mined at or after 1 January 2027, 00:00 CET (Berlin). YES if its number is even. Pure luck, so 50 % is the honest call.', closesAt: '2026-12-31T22:00:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_parity' } },
   { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
     detail: 'XCB price on Ping (the exchange where XCB trades), median of the last hour before 31 Jan 2027, 23:59 CET. Closest guess wins.', closesAt: '2027-01-17T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'xcb_price' } },
 ];
@@ -218,6 +227,7 @@ function categoryOf(m) {
   if (k.startsWith('ctn')) return 'CTN';
   if (k.startsWith('yt_')) return 'Video';
   if (k === 'token_listed' || k === 'cmc_exchange') return 'Listings';
+  if (FUN.has(k)) return 'Fun';
   if (k.startsWith('qpon')) return 'QPON';
   if (k.startsWith('dockie_price')) return 'Market';
   return 'dOckie';
@@ -609,8 +619,27 @@ async function measure(r) {
   } catch { return null; }
 }
 /** Settle value: the median of the hour before the settle time for prices, the live value for counts. */
+/** Number of the first block with a timestamp at or after ts (ms); null if the chain is not there yet. */
+async function firstBlockAt(ts) {
+  const t = Math.floor(ts / 1000); const blk = async (n) => parseInt((await rpc('xcb_getBlockByNumber', ['0x' + n.toString(16), false])).timestamp, 16);
+  let hi = parseInt(await rpc('xcb_blockNumber', []), 16); if ((await blk(hi)) < t) return null;
+  let lo = Math.max(0, hi - Math.ceil(((await blk(hi)) - t) / 5) - 1000); // blocks take ≥ 5 s, so t lies above lo
+  while (lo > 0 && (await blk(lo)) >= t) lo = Math.max(0, lo - 100000);
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if ((await blk(mid)) >= t) hi = mid; else lo = mid; }
+  return hi;
+}
+const FUN = new Set(['crowd_count', 'digit_xcb', 'block_by', 'block_parity']);
+const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity']);
 async function settleMeasure(m) {
   const r = m.resolver || {}; const f = feedFor(r.kind || '');
+  if (r.kind === 'crowd_count') return Object.keys(db.tips[m.id] || {}).length;
+  if (r.kind === 'block_by') { const b = await firstBlockAt(Date.parse(m.resolvesAt)).catch(() => null); return b === null ? null : b - 1; }
+  if (r.kind === 'block_parity') { const b = await firstBlockAt(Date.parse(m.resolvesAt)).catch(() => null); return b === null ? null : (b % 2 === 0 ? 1 : 0); }
+  if (r.kind === 'digit_xcb') {
+    let med = settleValue('xcb', Date.parse(m.resolvesAt));
+    if (med === null && Date.now() - Date.parse(m.resolvesAt) < 2 * 3600_000) med = await live('xcb');
+    return med === null ? null : (Math.round(med * 10000) % 10 === r.digit ? 1 : 0);
+  }
   if (r.kind?.startsWith('yt_')) {
     if (!m.video) return null;
     const v = (await ytFeed(r.channel).catch(() => [])).find((x) => x.id === m.video.id);
@@ -663,7 +692,7 @@ async function autoResolve() {
       if (Date.now() - Date.parse(m.resolvesAt) > 24 * 3600_000) { m.status = 'void'; m.voidReason = 'Data source unavailable for 24 h.'; save(); console.log('[callout] voided', m.id); }
       continue;
     }
-    m.outcome = m.type === 'yesno' ? (r.kind === 'token_listed' || r.kind === 'cmc_exchange' ? !!v : v >= r.n) : v;
+    m.outcome = m.type === 'yesno' ? (BOOL_KINDS.has(r.kind) ? !!v : v >= r.n) : v;
     m.measured = v;
     m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); settle(m); save();
     console.log('[callout] auto-resolved', m.id, m.outcome);

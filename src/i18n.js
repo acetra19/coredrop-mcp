@@ -52,6 +52,14 @@ const Q = [
     ? `Liegt die Marktkapitalisierung von ${m[1]} ${deAt('on', d(3))} bei mindestens ${m[2]}?` : `${d(3).ja}に${m[1]}の時価総額は${m[2]}以上？`, 3],
   [/^how many dOckie holders will there be (on|at) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viele dOckie-Halter gibt es ${deAt(m[1], d(2))}?` : `${d(2).ja}のdOckie保有者数は？`, 2],
+  [/^How many players will call this very question before (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie viele Spieler tippen ${deAt('by', d(1))} auf genau diese Frage?` : `${d(1).ja}までに、まさにこの質問に何人が予想する？`, 1],
+  [/^Lucky 7: will the XCB price on (.+) end in a 7\?$/i, (m, d, lang) => lang === 'de'
+    ? `Glücks-7: Endet der XCB-Kurs ${deAt('on', d(1))} auf eine 7?` : `ラッキー7：${d(1).ja}のXCB価格は7で終わる？`, 1],
+  [/^Block race: will Core reach block ([\d,]+) before New Year\?$/i, (m, d, lang) => lang === 'de'
+    ? `Blockrennen: Erreicht Core vor Silvester Block ${m[1].replace(/,/g, '.')}?` : `ブロックレース：年明け前にCoreはブロック${m[1]}に到達する？`],
+  [/^New Year coin flip: will the first Core block of 2027 have an even number\?$/i, (m, d, lang) => lang === 'de'
+    ? 'Neujahrs-Münzwurf: Hat der erste Core-Block 2027 eine gerade Nummer?' : '新年コイントス：2027年最初のCoreブロックの番号は偶数？'],
   [/^how many QPON coupons will be issued (?:from now until|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viele QPON-Gutscheine werden ${deAt('by', d(1))} ausgestellt?` : `${d(1).ja}までに発行されるQPONクーポンの数は？`, 1],
   [/^how much dOckie will be burned on the dOckie Wall (?:from now until|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
@@ -112,6 +120,15 @@ const S = [
     ? `Adressen, die dOckie halten, auf der Kette gezählt${m[1] ? ' am letzten Tag des Monats, 20:00 Uhr' : ''}.` : `dOckieを保有するアドレス数(オンチェーンで集計${m[1] ? '、月末日 20:00 CET' : ''})。`],
   [/^Addresses holding any dOckie, counted from the token's on-chain transfers \(burn address excluded\)\.$/, (m, lang) => lang === 'de'
     ? 'Adressen, die dOckie halten, gezählt aus den Überweisungen auf der Kette (ohne Burn-Adresse).' : 'dOckieを保有するアドレス数(オンチェーンの送金から集計、バーンアドレスを除く)。'],
+  [/^Counts the players with a call on this question when it closes\.$/, (m, lang) => (lang === 'de' ? 'Gezählt werden die Spieler mit einem Tipp auf diese Frage, wenn sie schließt.' : '締切時点でこの質問に予想しているプレイヤー数を数えます。')],
+  [/^Yes, your call counts too\.$/, (m, lang) => (lang === 'de' ? 'Ja, dein Tipp zählt mit.' : 'もちろんあなたの予想も数に入ります。')],
+  [/^XCB price on Ping, median of the last hour before (.+), rounded to 4 decimals\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `XCB-Kurs auf Ping, Median der letzten Stunde vor ${d.de}, auf 4 Nachkommastellen gerundet.` : `Pingでの${d.ja}直前1時間のXCB価格の中央値(小数点以下4桁に丸める)。`; }],
+  [/^YES if the last digit is a 7 \(like \$0\.0287\)\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn die letzte Ziffer eine 7 ist (z. B. $0.0287).' : '最後の桁が7ならYES(例：$0.0287)。')],
+  [/^YES if block ([\d,]+) is mined before 1 January 2027, 00:00 CET \(Berlin\), read straight from the chain\.$/, (m, lang) => (lang === 'de' ? `JA, wenn Block ${m[1].replace(/,/g, '.')} vor dem 1. Januar 2027, 00:00 Uhr (Berlin) gemint wird, direkt von der Chain gelesen.` : `2027年1月1日 0:00 (ベルリン時間)より前にブロック${m[1]}が生成されればYES。チェーンから直接読み取ります。`)],
+  [/^One block takes about 7\.3 seconds, so it is close\.$/, (m, lang) => (lang === 'de' ? 'Ein Block dauert etwa 7,3 Sekunden, es wird also knapp.' : '1ブロックは約7.3秒なので、ぎりぎりです。')],
+  [/^The first block mined at or after 1 January 2027, 00:00 CET \(Berlin\)\.$/, (m, lang) => (lang === 'de' ? 'Der erste Block, der am 1. Januar 2027 ab 00:00 Uhr (Berlin) gemint wird.' : '2027年1月1日 0:00 (ベルリン時間)以降に最初に生成されるブロック。')],
+  [/^YES if its number is even\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn seine Nummer gerade ist.' : 'その番号が偶数ならYES。')],
+  [/^Pure luck, so 50 % is the honest call\.$/, (m, lang) => (lang === 'de' ? 'Reines Glück, 50 % ist also der ehrliche Tipp.' : '完全な運なので、50%が正直な予想です。')],
   [/^New QPON minted on the Load Qpon contract \((\S+)\) until then \(total then minus ([\d,]+) now\)\.$/, (m, lang) => (lang === 'de' ? `Neu gemintete QPON auf dem Load-Qpon-Contract (${m[1]}) bis dahin (Gesamtzahl dann minus ${num(m[2], lang)} heute).` : `それまでにLoad Qponコントラクト(${m[1]})で新たにミントされるQPON(その時点の合計から現在の${m[2]}を引いた数)。`)],
   [/^New QPON minted on the Load Qpon contract \((\S+)\) until the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => (lang === 'de' ? `Neu gemintete QPON auf dem Load-Qpon-Contract (${m[1]}) bis zum letzten Tag des Monats, 20:00 Uhr (Gesamtzahl dann minus ${num(m[2], lang)} heute).` : `月末日 20:00 (CET)までにLoad Qponコントラクト(${m[1]})で新たにミントされるQPON(その時点の合計から現在の${m[2]}を引いた数)。`)],
   [/^Burned dOckie between (.+?) and the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Verbrannte dOckie zwischen ${d.de} und dem letzten Tag des Monats, 20:00 Uhr (Gesamtwert dann minus ${num(m[2], lang)} heute).` : `${d.ja}から月末日 20:00 (CET)までにバーンされたdOckie(その時点の合計から現在の${m[2]}を引いた量)。`; }],
@@ -148,6 +165,10 @@ const W = [
     ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag → etwa ${m[3]} bis dahin, Ziel ${m[4]}.` : `現在${m[1]}、傾向 +${m[2]}/日 → その時点で約${m[3]}、目標${m[4]}。`],
   [/^Now (.+?), trend \+([\d.]+)\/day over 14 days\.$/, (m, lang) => lang === 'de'
     ? `Aktuell ${m[1]}, Trend +${m[2].replace('.', ',')}/Tag über 14 Tage.` : `現在${m[1]}、過去14日間の傾向 +${m[2]}/日。`],
+  [/^A guess for launch week: a handful of early callers\.$/, (m, lang) => (lang === 'de' ? 'Schätzung für die Startwoche: eine Handvoll früher Spieler.' : 'ローンチ週の推測：初期プレイヤーは数人。')],
+  [/^One digit out of ten: 10 %\.$/, (m, lang) => (lang === 'de' ? 'Eine Ziffer von zehn: 10 %.' : '10個の数字のうち1つ：10%。')],
+  [/^Pure coin flip\.$/, (m, lang) => (lang === 'de' ? 'Reiner Münzwurf.' : '純粋なコイントス。')],
+  [/^Now block ([\d,]+), ([\d.]+) s per block → about ([\d,]+) at New Year\.$/, (m, lang) => (lang === 'de' ? `Jetzt Block ${m[1].replace(/,/g, '.')}, ${m[2].replace('.', ',')} s pro Block → etwa ${m[3].replace(/,/g, '.')} zu Silvester.` : `現在ブロック${m[1]}、1ブロック${m[2]}秒 → 年明けには約${m[3]}。`)],
   [/^It is already on CoinMarketCap\.$/, (m, lang) => (lang === 'de' ? 'Sie steht schon auf CoinMarketCap.' : 'すでにCoinMarketCapに載っています。')],
   [/^Not on CoinMarketCap yet, and the deadline is close\.$/, (m, lang) => (lang === 'de' ? 'Noch nicht auf CoinMarketCap, und die Frist ist knapp.' : 'まだCoinMarketCapになく、期限も近いです。')],
   [/^It is already in the registry\.$/, (m, lang) => (lang === 'de' ? 'Er steht schon in der Liste.' : 'すでにリストに載っています。')],

@@ -204,6 +204,15 @@ export async function botCall(m, measureNow) {
   const days = Math.max(0.05, (Date.parse(m.resolvesAt) - Date.now()) / 86400_000);
   const key = feedOf(k);
   if (k === 'token_listed') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already in the registry.' } : { value: 15, why: 'Not listed yet; registry additions are rare, so the bot starts low.' }; }
+  if (k === 'crowd_count') return { value: r.guess || 10, why: 'A guess for launch week: a handful of early callers.' };
+  if (k === 'digit_xcb') return { value: 10, why: 'One digit out of ten: 10 %.' };
+  if (k === 'block_parity') return { value: 50, why: 'Pure coin flip.' };
+  if (k === 'block_by') {
+    const head = parseInt(await rpc('xcb_blockNumber', []), 16); const b1 = await rpc('xcb_getBlockByNumber', ['0x' + head.toString(16), false]); const b0 = await rpc('xcb_getBlockByNumber', ['0x' + (head - 20000).toString(16), false]);
+    const sec = (parseInt(b1.timestamp, 16) - parseInt(b0.timestamp, 16)) / 20000; const left = (Date.parse(m.resolvesAt) / 1000 - parseInt(b1.timestamp, 16)) / sec;
+    const exp = head + left; const sd = Math.max(200, left * 0.01);
+    return { value: clampP(100 * (1 - Phi((r.n - exp) / sd))), why: `Now block ${head.toLocaleString('en')}, ${sec.toFixed(2)} s per block → about ${Math.round(exp).toLocaleString('en')} at New Year.` };
+  }
   if (k === 'cmc_exchange') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already on CoinMarketCap.' } : now === 0 ? { value: 25, why: 'Not on CoinMarketCap yet, and the deadline is close.' } : null; }
   if (k.startsWith('yt_')) return { value: r.avg ? Math.round(r.avg) : null, why: r.avg ? `Average of the channel's recent ${r.format === 'short' ? 'shorts' : 'videos'}.` : 'No history for this channel yet.' };
   if (!key) return null;
