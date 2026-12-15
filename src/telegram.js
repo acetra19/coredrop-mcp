@@ -1,7 +1,7 @@
 // Telegram bot for CalloutCore notifications. Starts only when TELEGRAM_BOT_TOKEN is set (read at runtime, .env loads late).
 // Long polling (getUpdates), no webhook and no extra port. Optional public channel: TELEGRAM_CHANNEL (@name or -100… id).
 // The bot never asks for or stores anything but the chat id of people who linked themselves with a one-time code.
-const API = () => `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}`;
+const API = () => `${process.env.TELEGRAM_API_BASE || "https://api.telegram.org"}/bot${process.env.TELEGRAM_BOT_TOKEN}`; // base override only for local tests
 export const tgEnabled = () => !!process.env.TELEGRAM_BOT_TOKEN;
 let me = null;
 export const botName = () => me?.username || null;
@@ -41,16 +41,27 @@ async function drain() {
 export const channel = (html, buttons) => { if (process.env.TELEGRAM_CHANNEL) send(process.env.TELEGRAM_CHANNEL, html, buttons); };
 
 /** Start polling. handlers: { start(chat, code, from), stop(chat), me(chat), open(chat), blocked(chat) } */
+const COMMANDS = {
+  en: [{ command: 'open', description: 'Open questions you have not called yet' }, { command: 'me', description: 'Your points, place and streak' }, { command: 'settings', description: 'What I notify you about, language' }, { command: 'stop', description: 'Unlink and stop all messages' }],
+  de: [{ command: 'open', description: 'Offene Fragen, die du noch nicht getippt hast' }, { command: 'me', description: 'Deine Punkte, Platz und Serie' }, { command: 'settings', description: 'Benachrichtigungen und Sprache' }, { command: 'stop', description: 'Trennen und keine Nachrichten mehr' }],
+  ja: [{ command: 'open', description: 'まだ予想していない受付中の質問' }, { command: 'me', description: 'ポイント・順位・連続記録' }, { command: 'settings', description: '通知の設定と言語' }, { command: 'stop', description: '連携を解除して通知を停止' }],
+};
+const DESCRIPTIONS = {
+  de: ['CalloutCore: Ergebnisse, Auszahlungen und Erinnerungen für deine Tipps auf Core.', 'Der CalloutCore-Bot schickt dir deine Ergebnisse, Preisauszahlungen und eine Erinnerung, bevor Fragen schließen. Verbinden: callout.coredrop.fun öffnen, mit CorePass anmelden und auf 🔔 Telegram tippen.'],
+  ja: ['CalloutCore:Coreでのあなたの予想の結果・賞金・リマインダー。', 'CalloutCore Botは予想の結果、賞金の支払い、締切前のリマインダーを送ります。連携するには callout.coredrop.fun を開き、CorePassでログインして🔔 Telegramをタップしてください。'],
+};
+
 export async function startBot(handlers) {
   if (!tgEnabled()) return false;
   onBlocked = handlers.blocked || onBlocked;
   try { me = await call('getMe'); } catch (e) { console.log('[tg] token rejected:', e.message); return false; }
-  await call('setMyCommands', { commands: [
-    { command: 'open', description: 'Open questions you have not called yet' },
-    { command: 'me', description: 'Your points, place and streak' },
-    { command: 'settings', description: 'What I notify you about' },
-    { command: 'stop', description: 'Unlink and stop all messages' },
-  ] }).catch(() => {});
+  for (const [lang, c] of Object.entries(COMMANDS)) {
+    await call('setMyCommands', { commands: c, ...(lang === 'en' ? {} : { language_code: lang }) }).catch(() => {});
+    if (lang !== 'en') {
+      await call('setMyShortDescription', { short_description: DESCRIPTIONS[lang][0], language_code: lang }).catch(() => {});
+      await call('setMyDescription', { description: DESCRIPTIONS[lang][1], language_code: lang }).catch(() => {});
+    }
+  }
   console.log(`[tg] bot @${me.username} running`);
   let offset = 0;
   (async function loop() {
@@ -60,16 +71,17 @@ export async function startBot(handlers) {
         for (const u of ups) {
           offset = u.update_id + 1;
           try {
-            if (u.callback_query) { const q = u.callback_query; await handlers.button?.(q.message?.chat?.id, q.data); call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {}); continue; }
+            if (u.callback_query) { const q = u.callback_query; await handlers.button?.(q.message?.chat?.id, q.data, q.from?.language_code); call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {}); continue; }
             const msg = u.message; if (!msg?.text || msg.chat?.type !== 'private') continue;
             const [cmd, arg] = msg.text.trim().split(/\s+/, 2);
             const c = cmd.toLowerCase().replace(/@.*$/, '');
-            if (c === '/start') await handlers.start(msg.chat.id, arg || '');
-            else if (c === '/stop') await handlers.stop(msg.chat.id);
-            else if (c === '/me') await handlers.me(msg.chat.id);
-            else if (c === '/open') await handlers.open(msg.chat.id);
-            else if (c === '/settings') await handlers.settings(msg.chat.id);
-            else await handlers.help(msg.chat.id);
+            const lc = msg.from?.language_code;
+            if (c === '/start') await handlers.start(msg.chat.id, arg || '', lc);
+            else if (c === '/stop') await handlers.stop(msg.chat.id, lc);
+            else if (c === '/me') await handlers.me(msg.chat.id, lc);
+            else if (c === '/open') await handlers.open(msg.chat.id, lc);
+            else if (c === '/settings') await handlers.settings(msg.chat.id, lc);
+            else await handlers.help(msg.chat.id, lc);
           } catch (e) { console.log('[tg] handler', e.message); }
         }
       } catch (e) {
