@@ -794,7 +794,7 @@ export function openQuestions() {
 
 // ---------- http ----------
 // ?lang=de|ja: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
-const I18N_KEYS = { question: 'q', detail: 'd', why: 'w', example: 'q' };
+const I18N_KEYS = { question: 'q', detail: 'd', why: 'w', example: 'q', error: 'e' };
 function translated(v, lang, depth = 0) {
   if (depth > 8 || v === null || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map((x) => translated(x, lang, depth + 1));

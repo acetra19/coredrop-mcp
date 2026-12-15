@@ -151,8 +151,54 @@ function why(text, lang) {
   return text;
 }
 
-/** kind: 'q' (question) | 'd' (detail) | 'w' (bot reason) */
+// Error messages the CalloutCore API returns (exact text; unknown ones stay English).
+const E = {
+  'Please log in with CorePass.': ['Bitte melde dich mit CorePass an.', 'CorePassでログインしてください。'],
+  'Caller not found': ['Spieler nicht gefunden.', 'プレイヤーが見つかりません。'],
+  'Forbidden': ['Nicht erlaubt.', '許可されていません。'],
+  'CalloutCore is for verified CorePass accounts. Complete the identity verification (ID card, passport, residence permit or driver license) in your CorePass app, then try again.': ['CalloutCore ist für verifizierte CorePass-Konten. Schließ die Identitätsprüfung (Personalausweis, Reisepass, Aufenthaltstitel oder Führerschein) in deiner CorePass-App ab und versuch es dann nochmal.', 'CalloutCoreは認証済みのCorePassアカウント専用です。CorePassアプリで本人確認(身分証、パスポート、在留カード、運転免許証)を完了してから、もう一度お試しください。'],
+  'Choose between 1 % and 99 %.': ['Wähle zwischen 1 % und 99 %.', '1%から99%の間で選んでください。'],
+  'Enough reasons for today.': ['Für heute genug Begründungen.', '今日の理由はもう十分です。'],
+  'Enter a Core token address (cb…).': ['Gib eine Core-Token-Adresse ein (cb…).', 'Coreトークンのアドレスを入力してください(cb…)。'],
+  'Enter a positive number.': ['Gib eine positive Zahl ein.', '正の数を入力してください。'],
+  'Invalid number': ['Ungültige Zahl.', '無効な数値です。'],
+  'Invalid value': ['Ungültiger Wert.', '無効な値です。'],
+  'Make your call first.': ['Gib zuerst deinen Tipp ab.', '先に予想してください。'],
+  'Name: 3–20 characters, letters, numbers, _ . -': ['Name: 3–20 Zeichen, Buchstaben, Zahlen, _ . -', '名前:3〜20文字、英数字と _ . -'],
+  'One moment, please.': ['Einen Moment, bitte.', '少々お待ちください。'],
+  'Pick a date between 3 and 180 days from now.': ['Wähle ein Datum zwischen 3 und 180 Tagen ab heute.', '今日から3〜180日後の日付を選んでください。'],
+  'That name is reserved.': ['Dieser Name ist reserviert.', 'その名前は予約されています。'],
+  'That name is taken.': ['Dieser Name ist schon vergeben.', 'その名前はすでに使われています。'],
+  'That question already exists.': ['Diese Frage gibt es schon.', 'その質問はすでにあります。'],
+  'This question is closed.': ['Diese Frage ist geschlossen.', 'この質問は締め切られました。'],
+  'This token is already listed.': ['Dieser Token ist schon gelistet.', 'このトークンはすでに掲載されています。'],
+  'Too many open questions right now. Try again later.': ['Gerade sind zu viele Fragen offen. Versuch es später nochmal.', '現在受付中の質問が多すぎます。後でもう一度お試しください。'],
+  'Unknown avatar': ['Unbekannter Avatar.', '不明なアバターです。'],
+  'Unknown color': ['Unbekannte Farbe.', '不明なカラーです。'],
+  'Unknown question': ['Unbekannte Frage.', '不明な質問です。'],
+  'Unknown reason': ['Unbekannte Begründung.', '不明な理由です。'],
+  'Unknown template': ['Unbekannte Vorlage.', '不明なテンプレートです。'],
+  'Channel not found': ['Kanal nicht gefunden.', 'チャンネルが見つかりません。'],
+  'Verification service unavailable, try again in a minute.': ['Die Prüfung ist gerade nicht erreichbar, versuch es in einer Minute nochmal.', '認証サービスが利用できません。1分後にもう一度お試しください。'],
+  'You can add 2 questions per day.': ['Du kannst 2 Fragen pro Tag hinzufügen.', '質問は1日2つまで追加できます。'],
+  'You can change your name once a week.': ['Du kannst deinen Namen einmal pro Woche ändern.', '名前の変更は週に1回までです。'],
+  'No addresses or hashes.': ['Keine Adressen oder Hashes.', 'アドレスやハッシュは使えません。'],
+  'No e-mail addresses.': ['Keine E-Mail-Adressen.', 'メールアドレスは使えません。'],
+  'No links, please.': ['Bitte keine Links.', 'リンクは使えません。'],
+  'No phone numbers.': ['Keine Telefonnummern.', '電話番号は使えません。'],
+  "Please don't shout.": ['Bitte nicht schreien.', '大文字ばかりはやめてください。'],
+  "That reason can't be posted.": ['Diese Begründung kann nicht gepostet werden.', 'この理由は投稿できません。'],
+  'Too many repeated characters.': ['Zu viele wiederholte Zeichen.', '同じ文字の繰り返しが多すぎます。'],
+  'Too short.': ['Zu kurz.', '短すぎます。'],
+};
+function error(text, lang) {
+  const e = E[text]; if (e) return e[lang === 'de' ? 0 : 1];
+  const m = String(text).match(/^Max (\d+) characters\.$/); if (m) return lang === 'de' ? `Höchstens ${m[1]} Zeichen.` : `${m[1]}文字までです。`;
+  return text;
+}
+
+/** kind: 'q' (question) | 'd' (detail) | 'w' (bot reason) | 'e' (error) */
 export function tr(text, lang, kind) {
   if (!text || (lang !== 'de' && lang !== 'ja')) return text;
-  try { return kind === 'q' ? question(text, lang) : kind === 'd' ? details(text, lang) : why(text, lang); } catch { return text; }
+  try { return kind === 'q' ? question(text, lang) : kind === 'd' ? details(text, lang) : kind === 'e' ? error(text, lang) : why(text, lang); } catch { return text; }
 }
