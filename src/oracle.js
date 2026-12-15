@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { authUser } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
+import { rules as reasonRules, moderate, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
 import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -210,6 +211,7 @@ function pub(m, uid) {
     bot: (mine || !isOpen(m)) && m.bot?.length ? { value: m.bot[m.bot.length - 1][1], why: m.bot[m.bot.length - 1][2], points: m.status === 'resolved' ? m.botScore : undefined, series: m.bot.map((x) => [x[0], x[1]]) } : m.bot?.length ? { hidden: true } : null,
     now: liveNow(m),
     feed: feedFor(m.resolver?.kind || '') && m.resolver.kind !== 'burn_delta' ? { key: feedFor(m.resolver.kind), mcap: isMcap(m.resolver.kind) } : null, video: m.video || undefined,
+    reasons: (mine || !isOpen(m)) ? reasonsOf(m, uid) : undefined, reasonCount: Object.values(db.reasons?.[m.id] || {}).filter((r) => r.status === 'ok').length,
     mine: mine ? { value: mine.value, updates: segments(m, uid).length - 1, points: m.status === 'resolved' ? pointsFor(m, uid) : undefined } : null,
   };
 }
@@ -511,6 +513,38 @@ async function botRound() {
   }
   save();
 }
+// --- Reasons on calls (reasons.js): public only after your own call or when the question is closed ---
+const rid = (mid, uid) => crypto.createHash('sha256').update('r|' + mid + '|' + uid).digest('hex').slice(0, 12);
+function reasonsOf(m, uid) {
+  const all = db.reasons?.[m.id]; if (!all) return [];
+  const out = [];
+  for (const [who, r] of Object.entries(all)) {
+    const mine = who === uid;
+    if (r.status !== 'ok' && !mine) continue;
+    const t = db.tips[m.id]?.[who]; if (!t) continue;
+    const pr = profileOf(who);
+    out.push({ rid: rid(m.id, who), name: pr.name, avatar: pr.avatar, color: pr.color, value: t.value, text: r.text, at: r.at, mine, status: mine ? r.status : undefined, reported: uid ? (r.reports || []).includes(uid) : false });
+  }
+  return out.sort((a, b) => (b.mine - a.mine) || Date.parse(b.at) - Date.parse(a.at)).slice(0, 40);
+}
+let modBusy = false;
+async function moderatePending() {
+  if (modBusy) return; modBusy = true;
+  try {
+    for (const [mid, map] of Object.entries(db.reasons || {})) for (const [who, r] of Object.entries(map)) {
+      if (r.status !== 'pending') continue;
+      const m = db.markets.find((x) => x.id === mid);
+      const v = await moderate(r.text, m?.question || '');
+      if (!v) continue; // API trouble: stays pending, retried next round
+      if (db.reasons[mid]?.[who] !== r) continue; // edited meanwhile
+      r.status = v.status; r.category = v.category; save();
+    }
+  } finally { modBusy = false; }
+}
+setInterval(() => moderatePending().catch((e) => console.log('[callout] reasons', e.message)), 5 * 60_000).unref();
+setTimeout(() => moderatePending().catch(() => {}), 15_000).unref();
+const reasonEdits = new Map(); // uid -> [timestamps]
+
 setTimeout(() => botRound().catch((e) => console.log('[callout] bot', e.message)), 25_000).unref();
 setInterval(() => botRound().catch((e) => console.log('[callout] bot', e.message)), 3 * 3600_000).unref();
 
@@ -661,6 +695,53 @@ export async function handleOracle(req, res, url) {
       save();
       json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash });
       return true;
+    }
+    if (p === '/callout/api/reason' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      const b = await readJson(req);
+      const m = db.markets.find((x) => x.id === b.market);
+      if (!m) throw new Error('Unknown question');
+      if (!isOpen(m)) throw new Error('This question is closed.');
+      if (!db.tips[m.id]?.[u.id]) throw new Error('Make your call first.');
+      await requireCertified(u);
+      const now = Date.now(); const ts = (reasonEdits.get(u.id) || []).filter((t) => now - t < 86400_000);
+      if (ts.length >= 30) throw new Error('Enough reasons for today.');
+      if (ts.length && now - ts[ts.length - 1] < 20_000) throw new Error('One moment, please.');
+      const r = reasonRules(b.text);
+      if (!r.ok) throw new Error(r.error);
+      const map = (db.reasons ||= {})[m.id] ||= {};
+      if (!r.text) delete map[u.id];
+      else {
+        if (map[u.id]?.text === r.text) { json(res, 200, { ok: true, market: pub(m, u.id) }); return true; }
+        map[u.id] = { text: r.text, at: new Date().toISOString(), status: aiEnabled() ? 'pending' : 'ok', reports: [] };
+      }
+      ts.push(now); reasonEdits.set(u.id, ts);
+      save();
+      if (r.text && aiEnabled()) { await Promise.race([moderatePending(), new Promise((ok) => setTimeout(ok, 6000))]).catch(() => {}); }
+      json(res, 200, { ok: true, market: pub(m, u.id) });
+      return true;
+    }
+    if (p === '/callout/api/reason/report' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      const b = await readJson(req);
+      const m = db.markets.find((x) => x.id === b.market);
+      if (!m || !db.tips[m.id]?.[u.id]) throw new Error('Make your call first.');
+      const hit = Object.entries(db.reasons?.[m.id] || {}).find(([who]) => rid(m.id, who) === b.rid);
+      if (!hit || hit[0] === u.id) throw new Error('Unknown reason');
+      const r = hit[1]; r.reports ||= [];
+      if (!r.reports.includes(u.id)) r.reports.push(u.id);
+      if (r.reports.length >= REPORTS_TO_HIDE && r.status === 'ok') { r.status = 'hidden'; r.category = 'reported'; }
+      save();
+      json(res, 200, { ok: true }); return true;
+    }
+    if (p === '/callout/api/admin/reason' && req.method === 'POST') {
+      const b = await readJson(req);
+      if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
+      if (b.list) { json(res, 200, { reasons: Object.entries(db.reasons || {}).flatMap(([mid, map]) => Object.entries(map).map(([who, r]) => ({ market: mid, rid: rid(mid, who), name: profileOf(who).name, ...r, reports: (r.reports || []).length }))) }); return true; }
+      const hit = Object.entries(db.reasons?.[b.market] || {}).find(([who]) => rid(b.market, who) === b.rid);
+      if (!hit || !['ok', 'hidden'].includes(b.status)) throw new Error('Unknown reason or status');
+      hit[1].status = b.status; hit[1].category = 'admin'; if (b.status === 'ok') hit[1].reports = [];
+      save(); json(res, 200, { ok: true }); return true;
     }
     if (p === '/callout/api/templates' && req.method === 'GET') {
       json(res, 200, { templates: Object.entries(TEMPLATES).filter(([, t]) => !t.hidden).map(([k, t]) => ({ kind: k, type: t.type, needs: t.needs || null, example: t.q({ n: 1, address: 'cb…', label: 'TOKEN' }, 'DATE') })) });
