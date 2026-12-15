@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { authUser } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
+import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botName } from './telegram.js';
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
 import { rules as reasonRules, moderate, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
 import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
@@ -159,6 +160,7 @@ function settle(m) {
   m.scores = {};
   for (const uid of Object.keys(db.tips[m.id] || {})) m.scores[uid] = pointsFor(m, uid);
   const c = crowd(m); m.crowdFinal = m.type === 'yesno' ? c.yes : c.median;
+  tgSettled(m);
 }
 
 /** How the crowd moved over time (from the log), for the little chart. */
@@ -368,6 +370,7 @@ async function payMonth(rec) {
     it.status = r.status; it.block = r.block; save();
     if (r.status !== 'ok') { rec.status = 'blocked'; rec.note = `Transfer to ${it.name} failed on chain`; save(); return; }
     console.log(`[payout] ${rec.month}: ${it.amount} dOckie to ${it.name} ok`);
+    tgNotify(it.id, 'payouts', `💰 <b>You won ${it.amount.toLocaleString('en')} $DOCKIE</b> in the CalloutCore ${rec.month} season (place #${it.place}). It is already in your Core wallet.`, [[{ text: 'See the transfer', url: 'https://blockindex.net/tx/' + it.tx }]]);
   }
   rec.status = 'done'; rec.doneAt = new Date().toISOString(); save();
   console.log(`[payout] ${rec.month} done`);
@@ -389,6 +392,94 @@ async function payoutRound() {
 setTimeout(() => payoutRound().catch((e) => console.log('[payout]', e.message)), 40_000).unref();
 setInterval(() => payoutRound().catch((e) => console.log('[payout]', e.message)), 30 * 60_000).unref();
 const payoutsPub = () => Object.values(db.payouts || {}).sort((a, b) => b.month.localeCompare(a.month)).map((r) => ({ month: r.month, status: r.status === 'blocked' ? 'paying' : r.status, pot: r.pot.amount, carry: r.pot.carry, qualified: r.pot.qualified, doneAt: r.doneAt, winners: r.items.map((i) => ({ name: i.name, place: i.place, amount: i.amount, tx: i.status === 'ok' ? i.tx : undefined, paid: i.status === 'ok' })) }));
+
+// ---------- Telegram (telegram.js): linking, results, payouts, closing reminders, public channel ----------
+const APP = 'https://dockie.coredrop.fun/callout/';
+const qLink = (m) => APP + '#q/' + encodeURIComponent(m.id);
+const PREFS = { results: 'Results when a question settles', payouts: 'Prize payouts', remind: 'Reminder 3 h before a question closes that you have not called' };
+const tgCodes = new Map(); // one-time link code -> { uid, exp }
+const tgDb = () => (db.tg ||= { users: {}, reminded: {} });
+const tgUserByChat = (chat) => Object.entries(tgDb().users).find(([, v]) => v.chat === chat)?.[0];
+function tgNotify(uid, pref, html, buttons) { const t = tgDb().users[uid]; if (t && t.prefs?.[pref] !== false) tgSend(t.chat, html, buttons); }
+const tgResults = new Map(); // uid -> [lines], sent bundled
+const tgNewQ = [];
+function tgSettled(m) {
+  if (!tgEnabled()) return;
+  const out = m.type === 'yesno' ? (m.outcome ? 'YES' : 'NO') : (m.unit === 'USD' ? '$' : '') + Number(m.outcome).toLocaleString('en') + (m.unit && m.unit !== 'USD' ? ' ' + m.unit : '');
+  for (const uid of Object.keys(db.tips[m.id] || {})) {
+    if (!tgDb().users[uid]) continue;
+    const p = m.scores?.[uid] ?? 0;
+    (tgResults.get(uid) || tgResults.set(uid, []).get(uid)).push(`${p > 0 ? '✅' : p < 0 ? '❌' : '➖'} ${tgEsc(m.question)}\n   → <b>${tgEsc(out)}</b> · ${p > 0 ? '+' : ''}${p} points`);
+  }
+  (tgChannelSettled ||= []).push(`🏁 ${tgEsc(m.question)} → <b>${tgEsc(out)}</b> (${crowd(m).tips} callers)`);
+}
+let tgChannelSettled = null;
+function tgFlush() {
+  for (const [uid, lines] of tgResults) {
+    const st = statsOf(uid);
+    tgNotify(uid, 'results', `🎯 <b>Settled</b>\n\n${lines.slice(0, 15).join('\n\n')}\n\nThis month: <b>${st.monthPoints > 0 ? '+' : ''}${st.monthPoints}</b> points`, [[{ text: 'Open CalloutCore', url: APP }]]);
+  }
+  tgResults.clear();
+  if (tgChannelSettled?.length) { tgChannel(tgChannelSettled.slice(0, 20).join('\n'), [[{ text: 'Make your next call', url: APP }]]); tgChannelSettled = null; }
+  if (tgNewQ.length) {
+    const ms = tgNewQ.splice(0).map((id) => db.markets.find((m) => m.id === id)).filter((m) => m && isOpen(m));
+    if (ms.length) tgChannel(`🆕 <b>New on CalloutCore</b>\n\n${ms.slice(0, 12).map((m) => `• <a href="${qLink(m)}">${tgEsc(m.question)}</a>`).join('\n')}`);
+  }
+}
+function tgRemind() {
+  const T = tgDb(); const now = Date.now();
+  for (const [uid, t] of Object.entries(T.users)) {
+    if (t.prefs?.remind === false) continue;
+    const soon = db.markets.filter((m) => isOpen(m) && Date.parse(m.closesAt) - now < 3 * 3600_000 && !db.tips[m.id]?.[uid] && !T.reminded[uid + '|' + m.id]);
+    if (!soon.length) continue;
+    for (const m of soon) T.reminded[uid + '|' + m.id] = now;
+    tgSend(t.chat, `⏳ <b>Closing soon</b>, you have not called these yet:\n\n${soon.slice(0, 8).map((m) => `• <a href="${qLink(m)}">${tgEsc(m.question)}</a>`).join('\n')}`);
+  }
+  for (const [k, at] of Object.entries(T.reminded)) if (now - at > 14 * 86400_000) delete T.reminded[k];
+  save();
+}
+function tgSettingsMsg(chat) {
+  const uid = tgUserByChat(chat); if (!uid) return tgSend(chat, 'Not linked yet. Open CalloutCore, log in and tap 🔔 Telegram.', [[{ text: 'Open CalloutCore', url: APP }]]);
+  const p = tgDb().users[uid].prefs || {};
+  tgSend(chat, '⚙️ <b>What should I send you?</b> Tap to switch.', Object.entries(PREFS).map(([k, l]) => [{ text: (p[k] === false ? '⬜ ' : '✅ ') + l, callback_data: 'p:' + k }]));
+}
+async function tgBoot() {
+  const ok = await startBot({
+    start: async (chat, code) => {
+      const c = tgCodes.get(code);
+      if (!c || c.exp < Date.now()) return tgSend(chat, '👋 This is the CalloutCore bot. To get your results here, open CalloutCore, log in with CorePass and tap <b>🔔 Telegram</b>.', [[{ text: 'Open CalloutCore', url: APP }]]);
+      tgCodes.delete(code);
+      const T = tgDb();
+      for (const [u, v] of Object.entries(T.users)) if (v.chat === chat && u !== c.uid) delete T.users[u]; // one chat, one account
+      T.users[c.uid] = { chat, at: new Date().toISOString(), prefs: T.users[c.uid]?.prefs || {} }; save();
+      tgSend(chat, `✅ <b>Linked to ${tgEsc(profileOf(c.uid).name)}.</b>\nYou will get your results, prize payouts and a reminder before questions close. /settings to change, /stop to unlink.`);
+    },
+    stop: async (chat) => { const uid = tgUserByChat(chat); if (uid) { delete tgDb().users[uid]; save(); } tgSend(chat, '👋 Unlinked. No more messages. You can link again on CalloutCore any time.'); },
+    me: async (chat) => {
+      const uid = tgUserByChat(chat); if (!uid) return tgSettingsMsg(chat);
+      const st = statsOf(uid); const row = leaderboard('month').find((r) => r.id === uid);
+      tgSend(chat, `📊 <b>${tgEsc(profileOf(uid).name)}</b>\nThis month: <b>${st.monthPoints > 0 ? '+' : ''}${st.monthPoints}</b> points${row ? ` · place #${row.place}` : ''}\nAll time: ${st.points} points · ${st.settled} settled · 🔥 ${st.dayStreak} day streak\n${st.eligible ? '🎁 You qualify for this month\'s prize.' : `🎁 ${Math.max(0, MIN_SETTLED - st.monthSettled)} more settled calls to qualify for the prize.`}`, [[{ text: 'Open CalloutCore', url: APP }]]);
+    },
+    open: async (chat) => {
+      const uid = tgUserByChat(chat);
+      const ms = db.markets.filter((m) => isOpen(m) && !(uid && db.tips[m.id]?.[uid])).sort((a, b) => Date.parse(a.closesAt) - Date.parse(b.closesAt)).slice(0, 10);
+      tgSend(chat, ms.length ? `🗳 <b>Open${uid ? ' for you' : ''}</b>\n\n${ms.map((m) => `• <a href="${qLink(m)}">${tgEsc(m.question)}</a>`).join('\n')}` : '✨ You have called everything that is open. Nice.');
+    },
+    settings: async (chat) => tgSettingsMsg(chat),
+    button: async (chat, data) => {
+      const uid = tgUserByChat(chat); const k = String(data || '').slice(2);
+      if (!uid || !PREFS[k]) return;
+      const t = tgDb().users[uid]; t.prefs ||= {}; t.prefs[k] = t.prefs[k] === false; save(); tgSettingsMsg(chat);
+    },
+    help: async (chat) => tgSend(chat, 'Commands: /open, /me, /settings, /stop'),
+    blocked: (chat) => { const uid = tgUserByChat(chat); if (uid) { delete tgDb().users[uid]; save(); } },
+  });
+  if (ok) {
+    setInterval(() => { try { tgFlush(); } catch (e) { console.log('[tg] flush', e.message); } }, 10 * 60_000).unref();
+    setInterval(() => { try { tgRemind(); } catch (e) { console.log('[tg] remind', e.message); } }, 15 * 60_000).unref();
+  }
+}
+setTimeout(() => tgBoot().catch((e) => console.log('[tg]', e.message)), 3000).unref();
 
 /** Share of this month's prize pot: proportional to points squared among qualified callers with positive points (like Metaculus). */
 function monthShare(id) {
@@ -514,7 +605,7 @@ function lastDayOfMonth(minDays) {
   const n = new Date(Date.now() + minDays * 86400_000);
   return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() + 1, 0, 19, 0, 0)); // last day, 20:00 CET
 }
-function addSeries(m) { if (db.markets.some((x) => x.id === m.id)) return; db.markets.push({ status: 'open', createdAt: new Date().toISOString(), ...m }); save(); }
+function addSeries(m) { if (db.markets.some((x) => x.id === m.id)) return; db.markets.push({ status: 'open', createdAt: new Date().toISOString(), ...m }); save(); tgNewQ.push(m.id); }
 function endOfYear(minDays) {
   const n = new Date(Date.now() + minDays * 86400_000);
   return new Date(Date.UTC(n.getUTCFullYear(), 11, 31, 19, 0, 0)); // 31 Dec, 20:00 CET
@@ -738,7 +829,7 @@ export async function handleOracle(req, res, url) {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
-      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), telegram: { enabled: tgEnabled() && !!botName(), linked: !!db.tg?.users?.[u.id] }, pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
@@ -780,6 +871,15 @@ export async function handleOracle(req, res, url) {
       save();
       json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash });
       return true;
+    }
+    if (p === '/callout/api/telegram' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      const b = await readJson(req);
+      if (!tgEnabled() || !botName()) { json(res, 200, { enabled: false }); return true; }
+      if (b.action === 'unlink') { delete tgDb().users[u.id]; save(); json(res, 200, { enabled: true, linked: false }); return true; }
+      for (const [k, v] of tgCodes) if (v.uid === u.id || v.exp < Date.now()) tgCodes.delete(k);
+      const code = crypto.randomBytes(12).toString('base64url'); tgCodes.set(code, { uid: u.id, exp: Date.now() + 15 * 60_000 });
+      json(res, 200, { enabled: true, linked: !!tgDb().users[u.id], url: `https://t.me/${botName()}?start=${code}` }); return true;
     }
     if (p === '/callout/api/payouts' && req.method === 'GET') { json(res, 200, { payouts: payoutsPub(), auto: payoutEnabled() }); return true; }
     if (p === '/callout/api/admin/payout' && req.method === 'POST') {
