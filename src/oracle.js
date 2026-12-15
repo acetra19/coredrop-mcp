@@ -32,8 +32,8 @@ const SEED = [
     detail: 'Counts the players with a call on this question when it closes. Yes, your call counts too. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-27T22:59:00Z', resolver: { kind: 'crowd_count', guess: 12 } },
   { id: 'fun-lucky7-2026-12-20', type: 'yesno', question: 'Lucky 7: will the XCB price on Sunday 20 December, 20:00 end in a 7?',
     detail: 'XCB price on Ping, median of the last hour before Sunday 20 December, 20:00, rounded to 4 decimals. YES if the last digit is a 7 (like $0.0287).', closesAt: '2026-12-19T22:59:00Z', resolvesAt: '2026-12-20T19:00:00Z', resolver: { kind: 'digit_xcb', digit: 7 } },
-  { id: 'fun-block-20m3', type: 'yesno', question: 'Block race: will Core reach block 20,300,000 before New Year?',
-    detail: 'YES if block 20,300,000 is mined before 1 January 2027, 00:00 CET (Berlin), read straight from the chain. One block takes about 7.3 seconds, so it is close.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_by', n: 20300000 } },
+  { id: 'fun-block-20m3', type: 'yesno', question: 'Block race: will Core reach block 20,290,000 before New Year?',
+    detail: 'YES if block 20,290,000 is mined before 1 January 2027, 00:00 CET (Berlin), read straight from the chain. One block takes about 7.3 seconds, so it is close.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_by', n: 20290000 } },
   { id: 'fun-nye-parity', type: 'yesno', question: 'New Year coin flip: will the first Core block of 2027 have an even number?',
     detail: 'The first block mined at or after 1 January 2027, 00:00 CET (Berlin). YES if its number is even. Pure luck, so 50 % is the honest call.', closesAt: '2026-12-31T22:00:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_parity' } },
   { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
@@ -49,6 +49,8 @@ for (const s of SEED) if (!db.markets.some((m) => m.id === s.id) && (WALL_QUESTI
 // price ($0.0699) go away while nobody has called them yet; texts point to Ping now.
 db.markets = db.markets.filter((m) => !(m.status === 'open' && m.resolver?.kind === 'xcb_price_at_least' && m.resolver.n === 0.0699 && !Object.keys(db.tips[m.id] || {}).length));
 for (const m of db.markets) if (m.status === 'open' && /CoinGecko/.test(m.detail || '') && m.resolver?.kind?.startsWith('xcb')) m.detail = m.detail.replace(/XCB price on CoinGecko/g, 'XCB price on Ping (median of the last hour)');
+// 15.12.: block race target 20,290,000 (20.3M was out of reach), only while nobody has called it
+{ const br = db.markets.find((m) => m.id === 'fun-block-20m3'); const sd = SEED.find((x) => x.id === 'fun-block-20m3'); if (br && br.resolver.n !== 20290000 && !Object.keys(db.tips[br.id] || {}).length) { br.resolver.n = 20290000; br.question = sd.question; br.detail = sd.detail; br.bot = []; } }
 // 15.12. (Flo): Ping listing question pinned on top as #1
 { const pg = db.markets.find((m) => m.id === 'ping-cmc-2026'); if (pg) pg.pin = true; }
 // 15.12. (Flo): dOckie Wall questions off for now (wall not convincing yet). Switch back on with WALL_QUESTIONS = true.
