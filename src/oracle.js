@@ -11,7 +11,7 @@ import { rpc } from './core.js';
 import { tr as i18n, LANGS } from './i18n.js';
 import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botName } from './telegram.js';
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
-import { rules as reasonRules, moderate, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
+import { rules as reasonRules, moderate, moderateImage, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
 import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -82,7 +82,7 @@ const RESERVED = /^(admin|mod|moderator|coredrop|dockie|core|corepass|official|s
 const short = (id) => id.slice(0, 6) + '…' + id.slice(-4);
 function profileOf(id) {
   const p = db.profiles[id] || {};
-  return { name: p.name || short(id), named: !!p.name, avatar: AVATARS[p.avatar ?? (parseInt(id.slice(-2), 16) % AVATARS.length)], color: COLORS[p.color ?? (parseInt(id.slice(-4, -2), 16) % COLORS.length)], verified: db.cert[id]?.ok === true };
+  return { name: p.name || short(id), named: !!p.name, img: p.img ? `/callout/av/${id}?v=${p.img}` : undefined, avatar: AVATARS[p.avatar ?? (parseInt(id.slice(-2), 16) % AVATARS.length)], color: COLORS[p.color ?? (parseInt(id.slice(-4, -2), 16) % COLORS.length)], verified: db.cert[id]?.ok === true };
 }
 function setProfile(id, b) {
   const p = db.profiles[id] ||= {};
@@ -769,7 +769,7 @@ function reasonsOf(m, uid) {
     if (r.status !== 'ok' && !mine) continue;
     const t = db.tips[m.id]?.[who]; if (!t) continue;
     const pr = profileOf(who);
-    out.push({ rid: rid(m.id, who), name: pr.name, avatar: pr.avatar, color: pr.color, value: t.value, text: r.text, at: r.at, mine, status: mine ? r.status : undefined, reported: uid ? (r.reports || []).includes(uid) : false });
+    out.push({ rid: rid(m.id, who), name: pr.name, avatar: pr.avatar, img: pr.img, color: pr.color, value: t.value, text: r.text, at: r.at, mine, status: mine ? r.status : undefined, reported: uid ? (r.reports || []).includes(uid) : false });
   }
   return out.sort((a, b) => (b.mine - a.mine) || Date.parse(b.at) - Date.parse(a.at)).slice(0, 40);
 }
@@ -828,6 +828,23 @@ function translated(v, lang, depth = 0) {
   return o;
 }
 const json = (res, code, body) => { if (res.lang && res.lang !== 'en') body = translated(body, res.lang); res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+// Own profile pictures: 128x128 WebP/PNG/JPEG made in the browser, max 48 KB, checked by the AI, kept next to the data file.
+const AV_DIR = path.join(path.dirname(DATA), 'avatars');
+const AV_TYPES = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' };
+function imgType(b) {
+  if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  if (b.length > 8 && b[0] === 0x89 && b.toString('ascii', 1, 4) === 'PNG') return 'png';
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  return null;
+}
+function readBody(req, max) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const ch = [];
+    req.on('data', (c) => { n += c.length; if (n <= max) ch.push(c); else if (n > 4 * 1024 * 1024) req.destroy(); });
+    req.on('end', () => (n > max ? reject(new Error('Picture too large (max 48 KB).')) : resolve(Buffer.concat(ch)))); req.on('error', reject);
+  });
+}
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let n = 0; const ch = [];
@@ -918,6 +935,34 @@ export async function handleOracle(req, res, url) {
       await requireCertified(u);
       setProfile(u.id, await readJson(req));
       json(res, 200, { ok: true, profile: profileOf(u.id) }); return true;
+    }
+    if (p === '/callout/api/avatar' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      await requireCertified(u);
+      const pr = db.profiles[u.id] ||= {};
+      if (url.searchParams.get('remove') === '1') {
+        for (const e of Object.keys(AV_TYPES)) fs.rmSync(path.join(AV_DIR, `${u.id}.${e}`), { force: true });
+        delete pr.img; delete pr.imgType; save(); json(res, 200, { ok: true, profile: profileOf(u.id) }); return true;
+      }
+      if (pr.imgAt && Date.now() - pr.imgAt < 30_000) throw new Error('Please wait a moment before uploading again.');
+      const buf = await readBody(req, 48 * 1024);
+      const t = imgType(buf); if (!t) throw new Error('Please use a JPG, PNG or WebP picture.');
+      pr.imgAt = Date.now();
+      const v = await moderateImage(buf, AV_TYPES[t]);
+      if (!v) throw new Error('The picture check is busy. Please try again in a minute.');
+      if (v.status !== 'ok') { console.log('[callout] avatar rejected', u.id.slice(0, 8), v.category); throw new Error('This picture can\'t be used. Please choose another one.'); }
+      fs.mkdirSync(AV_DIR, { recursive: true });
+      for (const e of Object.keys(AV_TYPES)) fs.rmSync(path.join(AV_DIR, `${u.id}.${e}`), { force: true });
+      fs.writeFileSync(path.join(AV_DIR, `${u.id}.${t}`), buf);
+      pr.img = Date.now().toString(36); pr.imgType = t; save();
+      json(res, 200, { ok: true, profile: profileOf(u.id) }); return true;
+    }
+    if (p.startsWith('/callout/av/') && req.method === 'GET') {
+      const id = p.slice('/callout/av/'.length); const pr = db.profiles[id];
+      if (!/^[a-z0-9]{10,80}$/i.test(id) || !pr?.img || !pr.imgType) { res.writeHead(404, { 'access-control-allow-origin': '*' }); res.end(); return true; }
+      let b; try { b = fs.readFileSync(path.join(AV_DIR, `${id}.${pr.imgType}`)); } catch { res.writeHead(404); res.end(); return true; }
+      res.writeHead(200, { 'content-type': AV_TYPES[pr.imgType], 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff' });
+      res.end(b); return true;
     }
     if (p.startsWith('/callout/api/user/') && req.method === 'GET') {
       const id = findUser(decodeURIComponent(p.split('/').pop()));
