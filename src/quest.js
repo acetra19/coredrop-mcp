@@ -297,6 +297,9 @@ export function questOverview() {
 // ---------- automatic level payouts + farm check ----------
 var verifier; // no initializer: it must not wipe a value set earlier; // (var: oracle.js may call setVerifier before this module finished loading) set by oracle.js: (coreId) => true | false | null (null = CorePass key not set yet)
 export function setVerifier(fn) { verifier = fn; }
+/** For the CalloutCore referral payouts: farm signals of an id and whether two ids shared a connection. */
+export async function farmOf(id) { const u = db.users[id]; return u ? farmCheck(u) : { flags: [] }; }
+export function sharedConnection(a, b) { const A = db.users[a]?.ips || [], B = db.users[b]?.ips || []; return A.some((h) => B.includes(h)); }
 const BUDGET = () => Number(process.env.LICENSE_BUDGET || 1_000_000);
 const DAILY = () => Number(process.env.LICENSE_DAILY || 150_000);
 const payItems = () => Object.values(db.users).flatMap((u) => (u.pay || []).map((it) => ({ u, it })));

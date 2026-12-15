@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { authUser, setVerifier } from './quest.js';
+import QRCode from 'qrcode';
+import { authUser, setVerifier, farmOf, sharedConnection } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
 import { tr as i18n, LANGS } from './i18n.js';
@@ -266,6 +267,16 @@ const monthKey = (iso) => String(iso).slice(0, 7);
 export const MIN_SETTLED = 3; // settled calls in a month to qualify for the monthly prize
 
 /** Everything about one caller, computed from settled questions. */
+export const DAILY_BONUS = 10; // points for finishing all daily missions, counts for the month board
+const dayKeyB = (t) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
+function missionsDone(T) { return (T.daily ? 1 : 0) + (T.touched >= 3 ? 1 : 0) + (T.reasons >= 1 ? 1 : 0); }
+/** Award the daily bonus once all missions of today are done; stored, so later edits never take it away. */
+function checkDaily(uid) {
+  const k = dayKeyB(Date.now()); if (db.daily?.[uid]?.[k]) return false;
+  const T = statsOf(uid, monthKey(new Date().toISOString())).today;
+  if (missionsDone(T) < 3) return false;
+  ((db.daily ||= {})[uid] ||= {})[k] = DAILY_BONUS; save(); return true;
+}
 function statsOf(id, month) {
   const out = { points: 0, monthPoints: 0, monthSettled: 0, monthRight: 0, vsCrowd: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, updates: 0, dayStreak: 0, badges: [], history: [] };
   const mine = db.log.filter((e) => e.who === id);
@@ -281,6 +292,11 @@ function statsOf(id, month) {
   const firstSeen = new Set(); const todayCalls = new Set(), todayCats = new Set(); let todayUpd = 0;
   for (const e of mine) { const m = db.markets.find((x) => x.id === e.market); if (dayKey(e.at) === todayK) { if (firstSeen.has(e.market)) todayUpd++; else todayCalls.add(e.market); if (m) todayCats.add(categoryOf(m)); } firstSeen.add(e.market); }
   out.today = { calls: todayCalls.size, updates: todayUpd, categories: todayCats.size, actions: todayLog.length };
+  // daily missions (16.12.): daily question called, 3 questions called or updated, one reason written → stored bonus
+  out.today.touched = new Set(todayLog.map((e) => e.market)).size;
+  out.today.daily = todayLog.some((e) => String(db.markets.find((x) => x.id === e.market)?.series || '').startsWith('d-'));
+  out.today.reasons = Object.values(db.reasons || {}).filter((r) => r[id] && r[id].status !== 'hidden' && dayKey(r[id].at) === todayK).length;
+  out.today.bonus = db.daily?.[id]?.[todayK] || 0; out.today.bonusSize = DAILY_BONUS;
   const created = db.markets.filter((m) => m.by === id);
   const resolved = db.markets.filter((m) => m.status === 'resolved').sort((a, b) => Date.parse(a.resolvedAt) - Date.parse(b.resolvedAt));
   for (const m of db.markets) if (db.tips[m.id]?.[id]) out.calls++;
@@ -300,6 +316,7 @@ function statsOf(id, month) {
     out.history.push({ id: m.id, question: m.question, category: categoryOf(m), bot: m.botScore ?? null, type: m.type, unit: m.unit, call: t.value, outcome: m.outcome, points: pts, right, at: m.resolvedAt });
   }
   out.history.reverse();
+  out.bonus = 0; for (const [d, b] of Object.entries(db.daily?.[id] || {})) { out.bonus += b; out.points += b; if (d.slice(0, 7) === month) out.monthPoints += b; }
   out.accuracy = out.settled ? Math.round((100 * out.right) / out.settled) : null;
   out.rank = rankOf(out.points);
   const B = (id_, name, desc) => out.badges.push({ id: id_, name, desc });
@@ -434,10 +451,69 @@ setTimeout(() => payoutRound().catch((e) => console.log('[payout]', e.message)),
 setInterval(() => payoutRound().catch((e) => console.log('[payout]', e.message)), 30 * 60_000).unref();
 const payoutsPub = () => Object.values(db.payouts || {}).sort((a, b) => b.month.localeCompare(a.month)).map((r) => ({ month: r.month, status: r.status === 'blocked' ? 'paying' : r.status, pot: r.pot.amount, carry: r.pot.carry, qualified: r.pot.qualified, doneAt: r.doneAt, winners: r.items.map((i) => ({ name: i.name, place: i.place, amount: i.amount, tx: i.status === 'ok' ? i.tx : undefined, paid: i.status === 'ok' })) }));
 
+// ---------- refer a friend (16.12., Flo): 20,000 dOckie to the referrer once the friend has called 100 questions ----------
+// Only between verified CorePass identities; shared connection or farm signals → admin review; total budget and per-person cap.
+const REF = { reward: () => Number(process.env.REF_REWARD || 20000), calls: () => Number(process.env.REF_CALLS || 100), budget: () => Number(process.env.REF_BUDGET || 1000000), daily: () => Number(process.env.REF_DAILY || 100000), max: () => Number(process.env.REF_MAX || 10) };
+const refDb = () => (db.ref ||= { codes: {}, by: {} });
+const refCode = (id) => crypto.createHmac('sha256', process.env.QUEST_SECRET || 'callout-ref').update('ref:' + id).digest('hex').slice(0, 8);
+function refMine(id) {
+  const R = refDb(); const code = refCode(id); if (R.codes[code] !== id) { R.codes[code] = id; save(); }
+  const friends = Object.entries(R.by).filter(([, e]) => e.ref === id).map(([fid, e]) => ({ name: profileOf(fid).name, calls: Math.min(e.calls || 0, REF.calls()), status: e.status || 'counting' }));
+  return { code, link: APP + '?ref=' + code, reward: REF.reward(), need: REF.calls(), max: REF.max(), friends, invitedBy: R.by[id] ? profileOf(R.by[id].ref).name : null };
+}
+function refClaim(uid, code) {
+  const R = refDb(); const owner = R.codes[String(code || '').toLowerCase()];
+  if (!owner) throw new Error('Unknown invite link.');
+  if (owner === uid) throw new Error('That is your own invite link.');
+  if (R.by[uid]) return { ok: true, already: true };
+  if (R.by[owner]?.ref === uid) throw new Error('You invited this player yourself.');
+  const first = db.log.find((e) => e.who === uid);
+  if (first && Date.now() - Date.parse(first.at) > 48 * 3600_000) throw new Error('Invite links only work for new players.');
+  R.by[uid] = { ref: owner, at: new Date().toISOString(), status: 'counting', calls: 0 }; save();
+  return { ok: true, by: profileOf(owner).name };
+}
+let refBusy = false;
+async function refRound() {
+  if (refBusy) return; refBusy = true;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    const R = refDb(); const all = Object.values(R.by);
+    for (const [fid, e] of Object.entries(R.by)) {
+      if (e.status === 'ok' || e.status === 'blocked') continue;
+      e.calls = statsOf(fid, monthKey(new Date().toISOString())).calls;
+      if (e.calls < REF.calls()) { e.status = 'counting'; continue; }
+      if (e.status === 'sent') { const r = await receipt(e.tx); if (r) { e.status = r.status === 'ok' ? 'ok' : 'failed'; e.block = r.block; } continue; }
+      if (e.status === 'sending' || e.status === 'failed') { e.hold = 'admin'; continue; } // never resend blindly
+      if (!payoutEnabled()) { e.status = 'ready'; continue; }
+      if (all.filter((x) => x.ref === e.ref && ['ok', 'sent', 'sending'].includes(x.status)).length >= REF.max()) { e.status = 'max'; continue; }
+      let a = null, b = null; try { a = await certified(e.ref); b = await certified(fid); } catch { /* source down */ }
+      if (a === null || b === null) { e.status = 'waiting_verification'; continue; }
+      if (!a || !b) { e.status = 'not_verified'; continue; }
+      if (e.review !== 'approved') {
+        const flags = [...(await farmOf(fid)).flags]; if (sharedConnection(fid, e.ref)) flags.push('shared_connection_with_referrer');
+        if (flags.length) { e.status = 'review'; e.flags = flags; continue; }
+      }
+      const day = Date.now() - 86400_000; const live_ = all.filter((x) => ['ok', 'sent', 'sending'].includes(x.status));
+      if (live_.length * REF.reward() + REF.reward() > REF.budget()) { e.status = 'budget'; continue; }
+      if (live_.filter((x) => Date.parse(x.sentAt || 0) > day).length * REF.reward() + REF.reward() > REF.daily()) { e.status = 'daily_limit'; continue; }
+      const bal = await balances(); if (bal.dockie < BigInt(REF.reward()) * 10n ** 18n || bal.xcb < 10n ** 16n) { e.status = 'wallet_low'; console.log('[ref] prize wallet too low'); break; }
+      e.amount = REF.reward(); e.status = 'sending'; e.sentAt = new Date().toISOString(); save(); // written before sending: a crash leaves 'sending' → admin
+      try { e.tx = await sendDockie(e.ref, e.amount); e.status = 'sent'; save(); }
+      catch (err) { e.status = err.unknown ? 'sending' : 'failed'; e.error = err.message; save(); console.log('[ref] send failed', err.message); break; }
+      let r = null; for (let k = 0; k < 24 && !r; k++) { await wait(5000); r = await receipt(e.tx); }
+      if (r) { e.status = r.status === 'ok' ? 'ok' : 'failed'; e.block = r.block; }
+      if (e.status === 'ok') { console.log(`[ref] ${e.amount} dOckie to ${e.ref.slice(0, 8)} for friend ${fid.slice(0, 8)}`); const L = tgL(e.ref); tgNotify(e.ref, 'payouts', tt(L, 'ref_paid', { a: e.amount.toLocaleString('en'), n: tgEsc(profileOf(fid).name) }), [[{ text: tt(L, 'see_tx'), url: 'https://blockindex.net/tx/' + e.tx }]]); }
+    }
+    save();
+  } finally { refBusy = false; }
+}
+setTimeout(() => refRound().catch((e) => console.log('[ref]', e.message)), 90_000).unref();
+setInterval(() => refRound().catch((e) => console.log('[ref]', e.message)), 10 * 60_000).unref();
+
 // ---------- Telegram (telegram.js): linking, results, payouts, closing reminders, public channel ----------
 const APP = 'https://callout.coredrop.fun/';
 const qLink = (m) => APP + '#q/' + encodeURIComponent(m.id);
-const PREFS = { results: 1, payouts: 1, remind: 1 };
+const PREFS = { results: 1, payouts: 1, remind: 1, daily: 1 };
 // Bot texts per language: the site's language at linking time, else the Telegram app's, else English. The public channel stays English.
 const TG = {
   en: {
@@ -449,6 +525,9 @@ const TG = {
     linked: '✅ <b>Linked to {n}.</b>\nYou will get your results, prize payouts and a reminder before questions close. /settings to change, /stop to unlink.',
     unlinked: '👋 Unlinked. No more messages. You can link again on CalloutCore any time.',
     me: '📊 <b>{n}</b>\nThis month: <b>{m}</b> points{pl}\nAll time: {p} points · {s} settled · 🔥 {d} day streak\n{e}', place: ' · place #{p}', qualify: '🎁 You qualify for this month\'s prize.', need: '🎁 {n} more settled calls to qualify for the prize.',
+    ref_paid: '🎁 <b>{a} $DOCKIE for your invite!</b> {n} has made 100 calls. It is already in your Core wallet.',
+    pref_daily: 'Evening reminder if you have not played today', streak_end: '🔥 <b>Your {n}-day streak ends at midnight.</b> One call today keeps it alive.', daily_wait: '🗓 <b>Your daily missions are waiting.</b>',
+    missions: 'Call the daily question, call or update 3 questions and write one reason: <b>+{b} bonus points</b> for this month.',
     open_for_you: '🗳 <b>Open for you</b>', open_all: '🗳 <b>Open</b>', all_called: '✨ You have called everything that is open. Nice.', help: 'Commands: /open, /me, /settings, /stop',
   },
   de: {
@@ -460,6 +539,9 @@ const TG = {
     linked: '✅ <b>Verbunden mit {n}.</b>\nDu bekommst deine Ergebnisse, Preisauszahlungen und eine Erinnerung, bevor Fragen schließen. /settings zum Ändern, /stop zum Trennen.',
     unlinked: '👋 Getrennt. Keine Nachrichten mehr. Du kannst dich auf CalloutCore jederzeit wieder verbinden.',
     me: '📊 <b>{n}</b>\nDiesen Monat: <b>{m}</b> Punkte{pl}\nGesamt: {p} Punkte · {s} aufgelöst · 🔥 {d} Tage in Folge\n{e}', place: ' · Platz {p}', qualify: '🎁 Du bist für den Monatspreis qualifiziert.', need: '🎁 Noch {n} aufgelöste Tipps bis zur Qualifikation für den Preis.',
+    ref_paid: '🎁 <b>{a} $DOCKIE für deine Einladung!</b> {n} hat 100 Tipps abgegeben. Sie sind schon in deiner Core-Wallet.',
+    pref_daily: 'Abend-Erinnerung, wenn du heute noch nicht getippt hast', streak_end: '🔥 <b>Deine Serie von {n} Tagen endet um Mitternacht.</b> Ein Tipp heute hält sie am Leben.', daily_wait: '🗓 <b>Deine Tagesmissionen warten.</b>',
+    missions: 'Tagesfrage tippen, 3 Fragen tippen oder ändern und eine Begründung schreiben: <b>+{b} Bonuspunkte</b> für diesen Monat.',
     open_for_you: '🗳 <b>Offen für dich</b>', open_all: '🗳 <b>Offen</b>', all_called: '✨ Du hast alles Offene getippt. Stark.', help: 'Befehle: /open, /me, /settings, /stop',
   },
   ja: {
@@ -471,6 +553,9 @@ const TG = {
     linked: '✅ <b>{n}と連携しました。</b>\n結果、賞金の支払い、締切前のリマインダーが届きます。変更は/settings、解除は/stop。',
     unlinked: '👋 連携を解除しました。今後メッセージは届きません。CalloutCoreからいつでも再連携できます。',
     me: '📊 <b>{n}</b>\n今月:<b>{m}</b> ポイント{pl}\n通算:{p} ポイント · 確定{s}件 · 🔥 {d}日連続\n{e}', place: ' · {p}位', qualify: '🎁 今月の賞金の対象です。', need: '🎁 賞金対象まであと確定予想{n}件。',
+    ref_paid: '🎁 <b>招待報酬 {a} $DOCKIE!</b> {n}さんが100回予想しました。すでにあなたのCoreウォレットに届いています。',
+    pref_daily: 'その日まだ予想していない場合の夜のリマインド', streak_end: '🔥 <b>{n}日連続記録は深夜0時に途切れます。</b>今日1回予想すれば続きます。', daily_wait: '🗓 <b>デイリーミッションが待っています。</b>',
+    missions: '今日の質問を予想、3つの質問を予想または更新、理由を1つ書く:今月の<b>ボーナス+{b}ポイント</b>。',
     open_for_you: '🗳 <b>あなた向けの受付中の質問</b>', open_all: '🗳 <b>受付中</b>', all_called: '✨ 受付中の質問はすべて予想済みです。すごい!', help: 'コマンド:/open、/me、/settings、/stop',
   },
 };
@@ -509,6 +594,23 @@ function tgFlush() {
     const ms = tgNewQ.splice(0).map((id) => db.markets.find((m) => m.id === id)).filter((m) => m && isOpen(m));
     if (ms.length) tgChannel(`🆕 <b>New on CalloutCore</b>\n\n${ms.slice(0, 12).map((m) => `• <a href="${qLink(m)}">${tgEsc(m.question)}</a>`).join('\n')}`);
   }
+}
+/** Evening nudge (19–22 h Berlin), once a day, to linked players who have not played today. */
+function tgDaily() {
+  const hr = Number(new Date().toLocaleString('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false }));
+  if (hr < 19 || hr >= 22) return;
+  const T = tgDb(); const k = dayKeyB(Date.now()); T.daily ||= {}; let changed = false;
+  for (const [uid, t] of Object.entries(T.users)) {
+    if (t.prefs?.daily === false || T.daily[uid] === k) continue;
+    const st = statsOf(uid, monthKey(new Date().toISOString()));
+    if (st.today.actions > 0 || !st.calls) continue;
+    T.daily[uid] = k; changed = true;
+    const L = pickLang(t.lang); const dq = db.markets.find((m) => isOpen(m) && String(m.series || '').startsWith('d-') && !db.tips[m.id]?.[uid]);
+    tgSend(t.chat, `${st.dayStreak >= 1 ? tt(L, 'streak_end', { n: st.dayStreak }) : tt(L, 'daily_wait')}
+
+${tt(L, 'missions', { b: DAILY_BONUS })}`, [[{ text: tt(L, 'open_app'), url: dq ? qLink(dq) : APP }]]);
+  }
+  if (changed) save();
 }
 function tgRemind() {
   const T = tgDb(); const now = Date.now();
@@ -563,7 +665,7 @@ async function tgBoot() {
   });
   if (ok) {
     setInterval(() => { try { tgFlush(); } catch (e) { console.log('[tg] flush', e.message); } }, 10 * 60_000).unref();
-    setInterval(() => { try { tgRemind(); } catch (e) { console.log('[tg] remind', e.message); } }, 15 * 60_000).unref();
+    setInterval(() => { try { tgRemind(); } catch (e) { console.log('[tg] remind', e.message); } try { tgDaily(); } catch (e) { console.log('[tg] daily', e.message); } }, 15 * 60_000).unref();
   }
 }
 setTimeout(() => tgBoot().catch((e) => console.log('[tg]', e.message)), 3000).unref();
@@ -963,11 +1065,28 @@ export async function handleOracle(req, res, url) {
     }
     if (p === '/callout/api/block' && req.method === 'GET') { json(res, 200, { block: parseInt(await rpc('xcb_blockNumber', []), 16) }); return true; }
     if (p === '/callout/api/config' && req.method === 'GET') { json(res, 200, { kyc: kycMode(), avatars: AVATARS, colors: COLORS, ranks: RANKS }); return true; }
+    // support / tip target for the right-click menu: SUPPORT_ADDRESS (team) if set, else the prize wallet (goes into the pot)
+    if (p === '/callout/api/ref' && req.method === 'POST') {
+      if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
+      const b = await readJson(req); json(res, 200, refClaim(u.id, b.code)); return true;
+    }
+    if (p === '/callout/api/ref/qr' && req.method === 'GET') {
+      const code = String(url.searchParams.get('code') || '').toLowerCase(); if (!refDb().codes[code]) { json(res, 404, { error: 'not found' }); return true; }
+      const png = await QRCode.toBuffer(APP + '?ref=' + code, { margin: 1, width: 360, color: { dark: '#0a0a0f', light: '#ffffff' } });
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' }); res.end(png); return true;
+    }
+    if (p === '/callout/api/admin/ref' && req.method === 'POST') {
+      const b = await readJson(req); if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
+      const e = refDb().by[b.friend];
+      if (e && b.v) { if (b.v === 'approve') { e.review = 'approved'; if (e.status === 'review') e.status = 'counting'; } else if (b.v === 'block') e.status = 'blocked'; else if (b.v === 'resolved' && ['sending', 'failed'].includes(e.status)) { e.status = b.paid ? 'ok' : 'counting'; delete e.hold; } save(); }
+      json(res, 200, { ref: Object.entries(refDb().by).map(([fid, x]) => ({ friend: fid, name: profileOf(fid).name, ref: x.ref, refName: profileOf(x.ref).name, ...x })) }); return true;
+    }
+    if (p === '/callout/api/support' && req.method === 'GET') { const team = process.env.SUPPORT_ADDRESS; json(res, 200, { to: team || process.env.PRIZE_ADDRESS || null, kind: team ? 'team' : 'pot' }); return true; }
     if (p === '/callout/api/me' && req.method === 'GET') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
-      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), telegram: { enabled: tgEnabled() && !!botName(), linked: !!db.tg?.users?.[u.id] }, pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), telegram: { enabled: tgEnabled() && !!botName(), linked: !!db.tg?.users?.[u.id] }, ref: refMine(u.id), pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
@@ -1035,7 +1154,8 @@ export async function handleOracle(req, res, url) {
       tips[u.id] = { value: v, at: new Date().toISOString(), crowdBefore: prev ? prev.crowdBefore : (m.type === 'yesno' ? (before.tips ? before.yes : 50) : before.median), first: prev ? prev.first : before.tips === 0 };
       const rec = logCall({ market: m.id, who: u.id, value: v, at: tips[u.id].at });
       save();
-      json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash });
+      const sweep = checkDaily(u.id);
+      json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash, sweep });
       return true;
     }
     if (p === '/callout/api/telegram' && req.method === 'POST') {
@@ -1083,7 +1203,8 @@ export async function handleOracle(req, res, url) {
       ts.push(now); reasonEdits.set(u.id, ts);
       save();
       if (r.text && aiEnabled()) { await Promise.race([moderatePending(), new Promise((ok) => setTimeout(ok, 6000))]).catch(() => {}); }
-      json(res, 200, { ok: true, market: pub(m, u.id) });
+      const sweep = r.text ? checkDaily(u.id) : false;
+      json(res, 200, { ok: true, market: pub(m, u.id), sweep });
       return true;
     }
     if (p === '/callout/api/reason/report' && req.method === 'POST') {
