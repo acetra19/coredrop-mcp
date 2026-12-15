@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { authUser } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
+import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
 import { rules as reasonRules, moderate, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
 import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
@@ -310,12 +311,85 @@ function leagueOf(id, month = monthKey(new Date().toISOString())) {
 // Monthly pot (Flo 15.12.): 250k dOckie + 25k per qualified caller, at most 2M. Fewer than 5 qualified: the pot rolls over.
 export const POT = { base: 250_000, perPlayer: 25_000, max: 2_000_000, minPlayers: 5, start: '2026-12' };
 function potOf(month) {
+  const frozen = db.payouts?.[month];
+  if (frozen) return frozen.pot; // a finished month is never recomputed
   const qualified = leaderboard('month', month).filter((r) => r.eligible).length;
   const own = Math.min(POT.max, POT.base + POT.perPlayer * qualified);
   let carry = 0;
   if (month > POT.start) { const prev = potOf(prevMonth(month)); if (!prev.paid) carry = prev.amount; }
   return { month, qualified, own, carry, amount: own + carry, paid: qualified >= POT.minPlayers, minPlayers: POT.minPlayers, ...POT };
 }
+// ---------- automatic monthly payout from the prize wallet (payout.js) ----------
+// A month is frozen once it is over for a day and every question settling in it is resolved (at the latest after 10 days).
+// Frozen = list of winners and amounts stored for good; then paid one transfer at a time, each confirmed on chain before
+// the next. A transfer that was sent is never sent again: unclear cases stop the month ("blocked") for a look.
+const nextMonthStart = (mk) => { const [y, m] = mk.split('-').map(Number); return Date.UTC(y, m, 1); };
+function monthReady(mk) {
+  const end = nextMonthStart(mk);
+  if (Date.now() < end + 86400_000) return false;
+  const open = db.markets.some((m) => monthKey(m.resolvesAt) === mk && m.status !== 'resolved' && m.status !== 'void');
+  return !open || Date.now() > end + 10 * 86400_000;
+}
+function freezeMonth(mk) {
+  const pot = potOf(mk);
+  const rec = { month: mk, frozenAt: new Date().toISOString(), pot, items: [], status: pot.paid ? 'paying' : 'rolled' };
+  if (pot.paid) {
+    const pool = leaderboard('month', mk).filter((r) => r.eligible && r.points > 0);
+    const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
+    for (const r of pool) { const amount = Math.floor((pot.amount * r.points ** 2) / sum); if (amount >= 1) rec.items.push({ id: r.id, name: r.name, place: r.place, points: r.points, amount, status: 'pending' }); }
+  }
+  (db.payouts ||= {})[mk] = rec; save();
+  console.log(`[payout] ${mk} frozen: ${rec.status}, pot ${pot.amount}, ${rec.items.length} winners`);
+  return rec;
+}
+let payBusy = false;
+async function payMonth(rec) {
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  for (const it of rec.items) {
+    if (it.status === 'ok') continue;
+    if (it.status === 'sent') {
+      let r = null; for (let k = 0; k < 24 && !r; k++) { r = await receipt(it.tx); if (!r) await wait(5000); }
+      if (!r) { if (Date.now() - Date.parse(it.at) > 2 * 3600_000) { rec.status = 'blocked'; rec.note = `Transfer to ${it.name} not confirmed after 2 h (${it.tx})`; save(); } return; }
+      it.status = r.status; it.block = r.block; save();
+      if (r.status !== 'ok') { rec.status = 'blocked'; rec.note = `Transfer to ${it.name} failed on chain`; save(); return; }
+      continue;
+    }
+    if (it.status === 'sending') { rec.status = 'blocked'; rec.note = `Interrupted while sending to ${it.name}: check the prize wallet on chain, then mark it ok or resume`; save(); return; }
+    if (it.status !== 'pending') { rec.status = 'blocked'; rec.note = `Item for ${it.name} is ${it.status}`; save(); return; }
+    const left = rec.items.filter((x) => x.status === 'pending').reduce((a, x) => a + BigInt(x.amount), 0n) * 10n ** 18n;
+    const b = await balances();
+    if (b.dockie < left || b.xcb < 10n ** 16n) { rec.status = 'blocked'; rec.note = `Prize wallet too low: needs ${left / 10n ** 18n} dOckie and gas`; save(); return; }
+    // "sending" is written before the transfer leaves: if the process dies in between, the next round stops instead of paying twice
+    it.status = 'sending'; it.at = new Date().toISOString(); save();
+    try { it.tx = await sendDockie(it.id, it.amount); it.status = 'sent'; save(); }
+    catch (e) { it.status = e.unknown ? 'sending' : 'failed'; it.error = e.message; rec.status = 'blocked'; rec.note = `Sending to ${it.name}: ${e.message}`; save(); return; }
+    let r = null; for (let k = 0; k < 24 && !r; k++) { await wait(5000); r = await receipt(it.tx); }
+    if (!r) return; // checked again next round
+    it.status = r.status; it.block = r.block; save();
+    if (r.status !== 'ok') { rec.status = 'blocked'; rec.note = `Transfer to ${it.name} failed on chain`; save(); return; }
+    console.log(`[payout] ${rec.month}: ${it.amount} dOckie to ${it.name} ok`);
+  }
+  rec.status = 'done'; rec.doneAt = new Date().toISOString(); save();
+  console.log(`[payout] ${rec.month} done`);
+}
+async function payoutRound() {
+  if (payBusy || !payoutReady()) return;
+  payBusy = true;
+  try {
+    let mk = POT.start; const now = monthKey(new Date().toISOString());
+    while (mk < now) {
+      let rec = db.payouts?.[mk];
+      if (!rec) { if (!monthReady(mk)) break; rec = freezeMonth(mk); }
+      if (rec.status === 'paying' && payoutEnabled()) await payMonth(rec);
+      if (rec.status === 'paying' || rec.status === 'blocked') break; // later months wait, the carry-over depends on this one
+      const [y, m] = mk.split('-').map(Number); mk = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+    }
+  } finally { payBusy = false; }
+}
+setTimeout(() => payoutRound().catch((e) => console.log('[payout]', e.message)), 40_000).unref();
+setInterval(() => payoutRound().catch((e) => console.log('[payout]', e.message)), 30 * 60_000).unref();
+const payoutsPub = () => Object.values(db.payouts || {}).sort((a, b) => b.month.localeCompare(a.month)).map((r) => ({ month: r.month, status: r.status === 'blocked' ? 'paying' : r.status, pot: r.pot.amount, carry: r.pot.carry, qualified: r.pot.qualified, doneAt: r.doneAt, winners: r.items.map((i) => ({ name: i.name, place: i.place, amount: i.amount, tx: i.status === 'ok' ? i.tx : undefined, paid: i.status === 'ok' })) }));
+
 /** Share of this month's prize pot: proportional to points squared among qualified callers with positive points (like Metaculus). */
 function monthShare(id) {
   const pool = leaderboard('month').filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
@@ -706,6 +780,20 @@ export async function handleOracle(req, res, url) {
       save();
       json(res, 200, { ok: true, market: pub(m, u.id), receipt: rec.hash });
       return true;
+    }
+    if (p === '/callout/api/payouts' && req.method === 'GET') { json(res, 200, { payouts: payoutsPub(), auto: payoutEnabled() }); return true; }
+    if (p === '/callout/api/admin/payout' && req.method === 'POST') {
+      const b = await readJson(req);
+      if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
+      const rec = b.month ? db.payouts?.[b.month] : null;
+      if (b.action === 'resume' && rec?.status === 'blocked') {
+        // only items that never left: failed ones go back to pending, sent-but-unconfirmed ones are checked again
+        for (const it of rec.items) if (it.status === 'failed' || (it.status === 'sending' && b.notSent === true)) { it.status = 'pending'; delete it.tx; delete it.error; }
+        rec.status = 'paying'; delete rec.note; save(); payoutRound().catch(() => {});
+      }
+      if (b.action === 'markOk' && rec) { const it = rec.items.find((x) => x.id === b.id && (x.status === 'sent' || x.status === 'sending')); if (it) { it.status = 'ok'; it.note = 'confirmed by admin'; save(); } }
+      const st = payoutReady() ? await balances().catch(() => null) : null;
+      json(res, 200, { ready: payoutReady(), enabled: payoutEnabled(), wallet: st ? { dockie: String(st.dockie / 10n ** 18n), xcb: Number(st.xcb) / 1e18 } : null, current: potOf(monthKey(new Date().toISOString())), payouts: db.payouts || {} }); return true;
     }
     if (p === '/callout/api/reason' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
