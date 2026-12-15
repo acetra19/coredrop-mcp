@@ -307,6 +307,15 @@ function leagueOf(id, month = monthKey(new Date().toISOString())) {
   return { active: true, name: t.map.get(id) || 'Bronze' };
 }
 
+// Monthly pot (Flo 15.12.): 250k dOckie + 25k per qualified caller, at most 2M. Fewer than 5 qualified: the pot rolls over.
+export const POT = { base: 250_000, perPlayer: 25_000, max: 2_000_000, minPlayers: 5, start: '2026-12' };
+function potOf(month) {
+  const qualified = leaderboard('month', month).filter((r) => r.eligible).length;
+  const own = Math.min(POT.max, POT.base + POT.perPlayer * qualified);
+  let carry = 0;
+  if (month > POT.start) { const prev = potOf(prevMonth(month)); if (!prev.paid) carry = prev.amount; }
+  return { month, qualified, own, carry, amount: own + carry, paid: qualified >= POT.minPlayers, minPlayers: POT.minPlayers, ...POT };
+}
 /** Share of this month's prize pot: proportional to points squared among qualified callers with positive points (like Metaculus). */
 function monthShare(id) {
   const pool = leaderboard('month').filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
@@ -596,14 +605,16 @@ export async function handleOracle(req, res, url) {
       const period = url.searchParams.get('period') === 'month' ? 'month' : 'all';
       const month = monthKey(new Date().toISOString());
       let rows = leaderboard(period, month).map((r) => ({ ...r, league: leagueOf(r.id, month).name }));
+      const pot = period === 'month' ? potOf(month) : null;
+      // share over the whole month (before any league filter), prize in dOckie only once enough callers qualified
+      if (period === 'month') { const pool = rows.filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0); rows = rows.map((r) => { const share = sum && r.eligible && r.points > 0 ? (r.points ** 2) / sum : 0; return { ...r, share: Math.round(share * 1000) / 10, prize: pot.paid ? Math.floor(pot.amount * share) : 0 }; }); }
       const lg = url.searchParams.get('league');
       if (lg && LEAGUES.includes(lg)) rows = rows.filter((r) => r.league === lg).map((r, i) => ({ ...r, place: i + 1 }));
-      if (period === 'month') { const pool = rows.filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0); rows = rows.map((r) => ({ ...r, share: sum && r.eligible && r.points > 0 ? Math.round((1000 * r.points ** 2) / sum) / 10 : 0 })); }
       const lt = leagueTable(month);
       const botRes = db.markets.filter((m) => m.status === 'resolved' && typeof m.botScore === 'number' && (period !== 'month' || monthKey(m.resolvesAt) === month));
       const botRight = botRes.filter((m) => { const v = m.bot[m.bot.length - 1][1]; return m.type === 'yesno' ? (v > 50) === !!m.outcome : m.botScore >= 50; }).length;
       const bot = { name: 'dOckie Bot', points: botRes.reduce((a, m) => a + m.botScore, 0), settled: botRes.length, accuracy: botRes.length ? Math.round((100 * botRight) / botRes.length) : null };
-      json(res, 200, { period, month, bot, leagues: { active: lt.size >= LEAGUE_MIN, needed: Math.max(0, LEAGUE_MIN - lt.size), promote: 'Top 20 % move up, bottom 50 % of Gold and Silver move down next month' }, leaderboard: rows.slice(0, 100) }); return true;
+      json(res, 200, { period, month, pot, bot, leagues: { active: lt.size >= LEAGUE_MIN, needed: Math.max(0, LEAGUE_MIN - lt.size), promote: 'Top 20 % move up, bottom 50 % of Gold and Silver move down next month' }, leaderboard: rows.slice(0, 100) }); return true;
     }
     if (p === '/callout/api/pulse' && req.method === 'GET') {
       const open = db.markets.filter(isOpen);
@@ -653,7 +664,7 @@ export async function handleOracle(req, res, url) {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
-      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), ...st }); return true;
+      json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
