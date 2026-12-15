@@ -49,7 +49,14 @@ function sign(tx) {
 }
 
 /** Send dOckie (amount in whole tokens) from the prize wallet. Simulates first; returns the tx hash. */
-export async function sendDockie(to, wholeTokens) {
+// One prize wallet, two payers (CalloutCore months, Core License levels): sends run one after another, so nonces never collide.
+let chain = Promise.resolve();
+export function sendDockie(to, wholeTokens) {
+  const run = chain.then(() => sendDockieNow(to, wholeTokens));
+  chain = run.catch(() => {});
+  return run;
+}
+async function sendDockieNow(to, wholeTokens) {
   if (MOCK) { mockN++; if (String(mockN) === process.env.PAYOUT_MOCK_FAIL) throw new Error('mock send failure'); mockSent.push([to, wholeTokens]); console.log('[mock] send', wholeTokens, 'to', to.slice(0, 8)); return '0x' + crypto.createHash('sha256').update(to + mockN).digest('hex'); }
   const from = FROM();
   const wei = BigInt(wholeTokens) * 10n ** 18n;

@@ -1,11 +1,13 @@
 // Core License ("Core-Führerschein"): learn Core step by step, every step verified, points and levels.
 // UI: dockie.coredrop.fun/license/. API here (CORS open, Bearer token auth after CorePass login).
-// Rewards are only credited (ledger); payouts happen separately and manually.
+// Rewards: credited per level and paid automatically from the prize wallet once the Core ID is CorePass-verified
+// and the farm check is clean (flagged IDs wait for the admin). Budget caps: LICENSE_BUDGET total, LICENSE_DAILY per day.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
+import { sendDockie, receipt, balances, payoutEnabled } from './payout.js';
 import { rpc, hexToBig, hexToNum, eventTopic, SEL, TOPIC_TRANSFER } from './core.js';
 import { BURN, adminOk } from './wall.js';
 import { callbackUrl, loginCallbackUrl } from './callbacks.js';
@@ -30,9 +32,9 @@ export const QUESTS = [
   { id: 'wall', level: 3, points: 30, title: 'Leave your mark on the dOckie Wall', how: 'Post a message on dockie.coredrop.fun/wall (burns 1,000 dOckie).', kind: 'chain' },
 ];
 export const LEVELS = [
-  { level: 1, name: 'Learner', reward: 2500 },
-  { level: 2, name: 'Licensed', reward: 10000 },
-  { level: 3, name: 'Ambassador', reward: 15000 },
+  { level: 1, name: 'Learner', reward: 2000 },
+  { level: 2, name: 'Licensed', reward: 8000 },
+  { level: 3, name: 'Ambassador', reward: 12000 },
 ];
 
 const QUIZ = {
@@ -144,7 +146,7 @@ function progress(u) {
   return {
     coreId: u.id, points, level: reached, levelName: reached ? LEVELS[reached - 1].name : 'Not started',
     credited: levels.filter((L) => L.level <= reached).reduce((s, L) => s + L.reward, 0),
-    paid: u.paid || 0, xCode: xCode(u.id),
+    paid: paidOf(u), payout: payStatus(u), xCode: xCode(u.id),
     quests: QUESTS.map((q) => ({ ...q, done: !!u.done[q.id], doneAt: u.done[q.id] || null, ...(q.kind === 'quiz' ? { questions: QUIZ[q.id].map(({ q: qq, a }) => ({ q: qq, a })) } : {}) })),
     levels,
   };
@@ -224,7 +226,9 @@ export async function handleQuest(req, res, url) {
       loginSessions.delete(p.split('/').pop());
       const token = crypto.randomBytes(32).toString('hex');
       db.tokens[crypto.createHash('sha256').update(token).digest('hex')] = { id: s.coreId, exp: Date.now() + 30 * 86400_000 };
-      const u = user(s.coreId); markDone(u, 'login'); save();
+      const u = user(s.coreId); markDone(u, 'login');
+      { const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket.remoteAddress || '').split(',')[0].trim(); if (ip) { const h = crypto.createHash('sha256').update('cl-ip:' + ip).digest('hex').slice(0, 16); u.ips = [...new Set([...(u.ips || []), h])].slice(-5); } }
+      save();
       json(res, 200, { status: 'ok', token, coreId: s.coreId });
       return true;
     }
@@ -239,13 +243,21 @@ export async function handleQuest(req, res, url) {
       const kind = url.searchParams.get('kind') === 'revoke' ? 'revoke' : 'approve';
       json(res, 200, await practice(kind)); return true;
     }
+    if (p === '/quest/admin/review' && req.method === 'POST') {
+      const t = url.searchParams.get('token');
+      if (!adminOk(t)) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Forbidden'); return true; }
+      licenseReview(url.searchParams.get('id'), url.searchParams.get('v'));
+      res.writeHead(303, { location: '/quest/admin?token=' + encodeURIComponent(t) }); res.end(); return true;
+    }
     if (p === '/quest/admin' && req.method === 'GET') {
       const t = url.searchParams.get('token');
       if (!adminOk(t)) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('Forbidden'); return true; }
       const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const rows = questOverview().map((r) => `<tr><td style="font-family:monospace">${esc(r.id)}</td><td>${r.points}</td><td>${r.level}</td><td>${r.credited.toLocaleString('en')}</td><td>${r.paid.toLocaleString('en')}</td><td>${esc(r.x || '')}</td></tr>`).join('');
+      const btn = (id, v, label) => `<form method=post action="/quest/admin/review?token=${encodeURIComponent(t)}&id=${id}&v=${v}" style="display:inline"><button>${label}</button></form>`;
+      const FLAG = { new_id: 'Wallet < 7 Tage', shared_funder: 'gleicher XCB-Absender wie 2+ andere', shared_connection: 'gleiche Verbindung wie 2+ andere', too_fast: 'alles in < 10 Min.' };
+      const rows = questOverview().map((r) => `<tr><td style="font-family:monospace">${esc(r.id)}</td><td>${r.points}</td><td>${r.level}</td><td>${r.credited.toLocaleString('en')}</td><td>${r.paid.toLocaleString('en')}</td><td><b>${esc(r.status)}</b>${r.review ? ' (' + esc(r.review) + ')' : ''}</td><td style="color:#f87171">${r.flags.map((f) => esc(FLAG[f] || f)).join('<br>')}</td><td>${r.ageDays ?? '?'}</td><td style="font-family:monospace">${esc(r.funder ? r.funder.slice(0, 8) + '…' + r.funder.slice(-4) : '')}</td><td>${esc(r.x || '')}</td><td>${btn(esc(r.id), 'approve', 'Freigeben')} ${btn(esc(r.id), 'block', 'Sperren')} ${btn(esc(r.id), 'recheck', 'Neu prüfen')} ${r.status === 'admin' ? btn(esc(r.id), 'resolved', 'Chain geprüft, nichts raus') : ''}</td></tr>`).join('');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
-      res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Core License admin</title><style>body{font:14px system-ui;background:#0b0f19;color:#e5e7eb;padding:16px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #333;padding:6px;text-align:left}</style><h2>Core License · ${questOverview().length} players</h2><table><tr><th>Core ID</th><th>Points</th><th>Level</th><th>Credited dOckie</th><th>Paid</th><th>X</th></tr>${rows}</table>`);
+      res.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Core License admin</title><style>body{font:14px system-ui;background:#0b0f19;color:#e5e7eb;padding:16px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #333;padding:6px;text-align:left}</style><h2>Core License · ${questOverview().length} players</h2><p style='color:#9ca3af;font-size:12px'>Auszahlung: paid = alles raus · queued = kommt in der nächsten Runde (alle 10 Min.) · waiting_verification = CorePass-Key fehlt noch · not_verified = kein verifizierter Ausweis · review = Farm-Hinweis, wartet auf dich · admin = Überweisung unklar, erst auf blockindex prüfen · budget / daily_limit / wallet_low = Grenze erreicht · blocked = gesperrt</p><table><tr><th>Core ID</th><th>Points</th><th>Level</th><th>Credited dOckie</th><th>Paid</th><th>Auszahlung</th><th>Farm-Hinweise</th><th>Alter (Tage)</th><th>Erster XCB von</th><th>X</th><th></th></tr>${rows}</table>`);
       return true;
     }
     // ---- authenticated ----
@@ -277,6 +289,108 @@ export async function handleQuest(req, res, url) {
 
 /** For the admin: everyone with points, credited and paid rewards. */
 export function questOverview() {
-  return Object.values(db.users).map((u) => { const pr = progress(u); return { id: u.id, points: pr.points, level: pr.level, credited: pr.credited, paid: pr.paid, x: u.x?.handle || null }; })
+  return Object.values(db.users).map((u) => { const pr = progress(u); return { id: u.id, points: pr.points, level: pr.level, credited: pr.credited, paid: pr.paid, x: u.x?.handle || null, status: pr.payout, flags: u.farm?.flags || [], funder: u.farm?.funder || null, ageDays: u.farm?.ageDays ?? null, review: u.review || null }; })
     .sort((a, b) => b.points - a.points);
 }
+
+
+// ---------- automatic level payouts + farm check ----------
+var verifier; // no initializer: it must not wipe a value set earlier; // (var: oracle.js may call setVerifier before this module finished loading) set by oracle.js: (coreId) => true | false | null (null = CorePass key not set yet)
+export function setVerifier(fn) { verifier = fn; }
+const BUDGET = () => Number(process.env.LICENSE_BUDGET || 1_000_000);
+const DAILY = () => Number(process.env.LICENSE_DAILY || 150_000);
+const payItems = () => Object.values(db.users).flatMap((u) => (u.pay || []).map((it) => ({ u, it })));
+function paidOf(u) { return (u.pay || []).filter((it) => it.status === 'ok' && !it.manual).reduce((a, it) => a + it.amount, 0) + (u.paid || 0); } // manual items = the old hand-paid u.paid, counted once
+function payStatus(u) {
+  const reached = progress0(u); if (!reached) return 'none';
+  if (u.review === 'blocked') return 'blocked';
+  const open = (u.pay || []).filter((it) => it.status !== 'ok');
+  if (!open.length && (u.pay || []).length >= reached) return 'paid';
+  return u.hold || 'queued';
+}
+function progress0(u) { let r = 0; for (const L of LEVELS) { if (QUESTS.filter((q) => q.level === L.level).every((q) => u.done[q.id])) r = L.level; else break; } return r; }
+
+const BB = 'https://blockindex.net/api/v2/address/';
+async function farmCheck(u) {
+  if (u.farm && Date.now() - u.farm.at < 6 * 3600_000) return u.farm;
+  const f = { at: Date.now(), flags: [], funder: null, ageDays: null };
+  try {
+    const head = await (await fetch(BB + u.id + '?details=txs&pageSize=1&page=1', { signal: AbortSignal.timeout(15000) })).json();
+    const n = Number(head.totalPages || 0);
+    if (n) {
+      const last = await (await fetch(BB + u.id + '?details=txs&pageSize=1&page=' + n, { signal: AbortSignal.timeout(15000) })).json();
+      const tx = last.transactions?.[0];
+      if (tx) {
+        f.ageDays = Math.floor((Date.now() / 1000 - tx.blockTime) / 86400);
+        const from = tx.vin?.[0]?.addresses?.[0];
+        if (from && from.toLowerCase() !== u.id.toLowerCase()) f.funder = from.toLowerCase();
+      }
+    }
+  } catch { f.error = 'explorer unreachable'; }
+  if (f.ageDays !== null && f.ageDays < 7) f.flags.push('new_id');
+  const others = Object.values(db.users).filter((o) => o.id !== u.id && progress0(o) > 0);
+  if (f.funder) { const same = others.filter((o) => o.farm?.funder === f.funder).length; if (same >= 2) f.flags.push('shared_funder'); }
+  if (u.ips?.length) { const same = others.filter((o) => (o.ips || []).some((h) => u.ips.includes(h))).length; if (same >= 2) f.flags.push('shared_connection'); }
+  const ts = Object.values(u.done).map((d) => Date.parse(d)).filter(Number.isFinite);
+  if (ts.length >= QUESTS.length && Math.max(...ts) - Math.min(...ts) < 10 * 60_000) f.flags.push('too_fast');
+  u.farm = f; save(); return f;
+}
+
+/** Queue new level rewards, then pay what may be paid. One round at a time. */
+let licBusy = false;
+async function licenseRound() {
+  if (licBusy || !payoutEnabled()) return; licBusy = true;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    for (const u of Object.values(db.users)) {
+      const reached = progress0(u); if (!reached) continue;
+      u.pay ||= [];
+      for (const L of LEVELS) if (L.level <= reached && !u.pay.some((it) => it.level === L.level)) {
+        // rewards paid by hand before this existed count as already paid, level by level
+        const prePaid = (u.paid || 0) >= LEVELS.filter((x) => x.level <= L.level).reduce((a, x) => a + x.reward, 0);
+        u.pay.push({ level: L.level, amount: L.reward, status: prePaid ? 'ok' : 'pending', manual: prePaid || undefined, at: new Date().toISOString() });
+      }
+      save();
+      const open = u.pay.filter((it) => it.status !== 'ok'); if (!open.length) { delete u.hold; continue; }
+      if (u.review === 'blocked') { u.hold = 'blocked'; continue; }
+      // resume anything that was already on its way
+      for (const it of open.filter((x) => x.status === 'sent')) {
+        const r = await receipt(it.tx); if (r) { it.status = r.status === 'ok' ? 'ok' : 'failed'; it.block = r.block; save(); }
+      }
+      if (open.some((x) => x.status === 'sending' || x.status === 'failed')) { u.hold = 'admin'; save(); continue; } // never resend blindly
+      let ok = null; try { ok = verifier ? await verifier(u.id) : null; } catch { ok = null; }
+      if (ok === null) { u.hold = 'waiting_verification'; continue; }
+      if (ok === false) { u.hold = 'not_verified'; continue; }
+      const f = await farmCheck(u);
+      if (f.flags.length && u.review !== 'approved') { u.hold = 'review'; save(); continue; }
+      for (const it of u.pay.filter((x) => x.status === 'pending')) {
+        const all = payItems(); const day = Date.now() - 86400_000;
+        const spent = all.filter(({ it: x }) => !x.manual && ['ok', 'sent', 'sending'].includes(x.status)).reduce((a, { it: x }) => a + x.amount, 0);
+        const today = all.filter(({ it: x }) => !x.manual && ['ok', 'sent', 'sending'].includes(x.status) && Date.parse(x.sentAt || 0) > day).reduce((a, { it: x }) => a + x.amount, 0);
+        if (spent + it.amount > BUDGET()) { u.hold = 'budget'; break; }
+        if (today + it.amount > DAILY()) { u.hold = 'daily_limit'; break; }
+        const b = await balances();
+        if (b.dockie < BigInt(it.amount) * 10n ** 18n || b.xcb < 10n ** 16n) { u.hold = 'wallet_low'; console.log('[license] prize wallet too low'); break; }
+        it.status = 'sending'; it.sentAt = new Date().toISOString(); save(); // written before sending: a crash leaves 'sending' → admin, never a double payment
+        try { it.tx = await sendDockie(u.id, it.amount); it.status = 'sent'; save(); }
+        catch (e) { it.status = e.unknown ? 'sending' : 'failed'; it.error = e.message; u.hold = 'admin'; save(); console.log('[license] send failed', u.id.slice(0, 8), e.message); break; }
+        let r = null; for (let k = 0; k < 24 && !r; k++) { await wait(5000); r = await receipt(it.tx); }
+        if (r) { it.status = r.status === 'ok' ? 'ok' : 'failed'; it.block = r.block; save(); }
+        if (it.status === 'ok') console.log(`[license] level ${it.level}: ${it.amount} dOckie to ${u.id.slice(0, 8)} ok`);
+        else break;
+      }
+      if (!u.pay.some((x) => x.status !== 'ok')) delete u.hold;
+      save();
+    }
+  } finally { licBusy = false; }
+}
+setTimeout(() => licenseRound().catch((e) => console.log('[license]', e.message)), 60_000).unref();
+setInterval(() => licenseRound().catch((e) => console.log('[license]', e.message)), 10 * 60_000).unref();
+export function licenseReview(id, verdict) {
+  const u = db.users[id]; if (!u) throw new Error('unknown id');
+  if (verdict === 'approve') u.review = 'approved'; else if (verdict === 'block') u.review = 'blocked'; else if (verdict === 'recheck') { delete u.farm; delete u.review; }
+  else if (verdict === 'resolved') { for (const it of u.pay || []) if (it.status === 'sending' || it.status === 'failed') it.status = 'pending'; } // admin checked the chain: nothing went out
+  else throw new Error('unknown verdict');
+  delete u.hold; save(); licenseRound().catch(() => {});
+}
+export { licenseRound };

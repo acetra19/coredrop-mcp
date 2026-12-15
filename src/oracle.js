@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { authUser } from './quest.js';
+import { authUser, setVerifier } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
 import { rpc } from './core.js';
 import { tr as i18n, LANGS } from './i18n.js';
@@ -72,6 +72,7 @@ async function certified(id) {
   db.cert[id] = { ok, at: Date.now() }; save();
   return ok;
 }
+setVerifier(certified); // Core License pays levels only to verified IDs (null while the CorePass key is missing)
 async function requireCertified(u) {
   if (kycMode() !== 'required') return;
   if (!(await certified(u.id))) throw new Error('CalloutCore is for verified CorePass accounts. Complete the identity verification (ID card, passport, residence permit or driver license) in your CorePass app, then try again.');
