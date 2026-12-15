@@ -26,7 +26,7 @@ const SEED = [
   { id: 'wall-10', type: 'yesno', question: 'Will the dOckie Wall have at least 10 posts by New Year?',
     detail: 'Counts visible posts at 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'wall_posts_at_least', n: 10 } },
   { id: 'ping-cmc-2026', type: 'yesno', question: 'Will Ping Exchange be listed on CoinMarketCap by 31 December 2026?',
-    detail: 'Resolves YES if Ping (the exchange where XCB and CTN trade) appears in the CoinMarketCap exchange list by 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'cmc_exchange', match: 'ping' } },
+    detail: 'Resolves YES if Ping (the exchange where XCB and CTN trade) appears in the CoinMarketCap exchange list by 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'cmc_exchange', match: 'ping' }, pin: true },
   { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
     detail: 'XCB price on Ping (the exchange where XCB trades), median of the last hour before 31 Jan 2027, 23:59 CET. Closest guess wins.', closesAt: '2027-01-17T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'xcb_price' } },
 ];
@@ -40,6 +40,8 @@ for (const s of SEED) if (!db.markets.some((m) => m.id === s.id) && (WALL_QUESTI
 // price ($0.0699) go away while nobody has called them yet; texts point to Ping now.
 db.markets = db.markets.filter((m) => !(m.status === 'open' && m.resolver?.kind === 'xcb_price_at_least' && m.resolver.n === 0.0699 && !Object.keys(db.tips[m.id] || {}).length));
 for (const m of db.markets) if (m.status === 'open' && /CoinGecko/.test(m.detail || '') && m.resolver?.kind?.startsWith('xcb')) m.detail = m.detail.replace(/XCB price on CoinGecko/g, 'XCB price on Ping (median of the last hour)');
+// 15.12. (Flo): Ping listing question pinned on top as #1
+{ const pg = db.markets.find((m) => m.id === 'ping-cmc-2026'); if (pg) pg.pin = true; }
 // 15.12. (Flo): dOckie Wall questions off for now (wall not convincing yet). Switch back on with WALL_QUESTIONS = true.
 if (!WALL_QUESTIONS) {
   db.markets = db.markets.filter((m) => !(m.status === 'open' && isWallQ(m) && !Object.keys(db.tips[m.id] || {}).length));
@@ -215,6 +217,7 @@ function categoryOf(m) {
   if (k.startsWith('ctn')) return 'CTN';
   if (k.startsWith('yt_')) return 'Video';
   if (k === 'token_listed' || k === 'cmc_exchange') return 'Listings';
+  if (k.startsWith('qpon')) return 'QPON';
   if (k.startsWith('dockie_price')) return 'Market';
   return 'dOckie';
 }
@@ -224,7 +227,7 @@ function liveNow(m) {
   const r = m.resolver || {}; const f = feedFor(r.kind || ''); if (!f || m.status !== 'open') return undefined;
   let v = latest(f); if (v === null) return undefined;
   if (isMcap(r.kind)) v = v * supply()[f];
-  if (r.kind === 'burn_delta') v = v - (r.base || 0);
+  if (r.kind === 'burn_delta' || r.kind === 'qpon_delta') v = v - (r.base || 0);
   const out = { value: v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6, unit: f === 'xcb' || f === 'ctn' ? 'USD' : m.unit };
   if (typeof r.n === 'number' && r.n > 0) { if (f === 'xcb' || f === 'ctn') { if (v > 0) out.gapPct = Math.round(((r.n - v) / v) * 1000) / 10; } else out.gapAbs = Math.round(r.n - v); }
   return out;
@@ -232,7 +235,7 @@ function liveNow(m) {
 function pub(m, uid) {
   const mine = uid ? db.tips[m.id]?.[uid] : null;
   return {
-    id: m.id, no: m.no, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
+    id: m.id, no: m.no, pin: m.pin || undefined, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
     status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : m.status === 'void' ? 'void' : 'closed', voidReason: m.status === 'void' ? m.voidReason || 'Cancelled' : undefined, auto: m.resolver?.kind !== 'manual',
     outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: { ...crowd(m), ...(m.type === 'number' ? { dist: Object.values(db.tips[m.id] || {}).map((x) => x.value).sort((a, b) => a - b).slice(0, 300) } : {}) }, history: crowdSeries(m) }),
@@ -598,6 +601,7 @@ async function measure(r) {
     if (r.kind === 'token_listed') return await tokenListed(r.address);
     if (r.kind === 'cmc_exchange') return await cmcExchange(r.match);
     if (r.kind === 'burn_delta') { const v = await live('burn'); return v === null ? null : v - (r.base || 0); }
+    if (r.kind === 'qpon_delta') { const v = await live('qpon'); return v === null ? null : v - (r.base || 0); }
     if (r.kind?.startsWith('yt_')) return null;
     const f = feedFor(r.kind || ''); if (!f) return null;
     const v = await live(f); return v === null ? null : roundV(v * scaleOf(r.kind));
@@ -716,6 +720,9 @@ async function recurring() {
   if (WALL_QUESTIONS) { const w = await live('wall'); if (w !== null && !openSeries('wk-wall-post')) addSeries({ id: 'wk-wall-post-' + wkId, series: 'wk-wall-post', type: 'yesno', question: `Weekly: will someone post on the dOckie Wall before ${wkDay}, 20:00?`, detail: `Resolves YES if the wall has at least ${w + 1} posts by then (now ${w}). A post burns 1,000 dOckie.`, closesAt: wkClose, resolvesAt: wk.toISOString(), resolver: { kind: 'wall_posts_at_least', n: w + 1 } }); }
   if (WALL_QUESTIONS) { const b = await live('burn'); if (b !== null && !openSeries('mo-burn-yes')) { const n = ceilTo(b + 1000, 1000); addSeries({ id: 'mo-burn-yes-' + moId, series: 'mo-burn-yes', type: 'yesno', question: `Monthly: will the dOckie Wall reach ${fmtN(n)} dOckie burned by the end of ${moName}?`, detail: `Total dOckie sent to the burn address. Now ${fmtN(b)}.`, closesAt: moClose, resolvesAt: mo.toISOString(), resolver: { kind: 'burn_at_least', n } }); } }
   // monthly dOckie
+  // QPON coupons issued (minted) on the Load Qpon contract: weekly and monthly
+  if (!openSeries('wk-qpon')) { const base = await live('qpon'); if (base !== null) addSeries({ id: 'wk-qpon-' + wkId, series: 'wk-qpon', type: 'number', unit: 'QPON', question: `Weekly: how many QPON coupons will be issued from now until ${wkDay}, 20:00?`, detail: `New QPON minted on the Load Qpon contract (cb7177…0d51e830) until then (total then minus ${fmtN(base)} now). Closest guess wins.`, closesAt: wkClose, resolvesAt: wk.toISOString(), resolver: { kind: 'qpon_delta', base } }); }
+  if (!openSeries('mo-qpon')) { const base = await live('qpon'); if (base !== null) addSeries({ id: 'mo-qpon-' + moId, series: 'mo-qpon', type: 'number', unit: 'QPON', question: `Monthly: how many QPON coupons will be issued from now until the end of ${moName}?`, detail: `New QPON minted on the Load Qpon contract (cb7177…0d51e830) until the last day of the month, 20:00 CET (total then minus ${fmtN(base)} now). Closest guess wins.`, closesAt: moClose, resolvesAt: mo.toISOString(), resolver: { kind: 'qpon_delta', base } }); }
   if (WALL_QUESTIONS && !openSeries('mo-burn')) { const base = await live('burn'); if (base !== null) addSeries({ id: 'mo-burn-' + moId, series: 'mo-burn', type: 'number', unit: 'dOckie', question: `Monthly: how much dOckie will be burned on the dOckie Wall from now until the end of ${moName}?`, detail: `Burned dOckie between ${berlinDay(new Date(), { day: 'numeric', month: 'long' })} and the last day of the month, 20:00 CET (total then minus ${fmtN(base)} now).`, closesAt: moClose, resolvesAt: mo.toISOString(), resolver: { kind: 'burn_delta', base } }); }
   if (!openSeries('mo-holders')) { const h = await dockieHolders(); if (h !== null) addSeries({ id: 'mo-holders-' + moId, series: 'mo-holders', type: 'number', unit: 'holders', question: `Monthly: how many dOckie holders will there be at the end of ${moName}?`, detail: `Addresses holding any dOckie, counted on chain on the last day of the month, 20:00 CET. Today: ${fmtN(h)}.`, closesAt: moClose, resolvesAt: mo.toISOString(), resolver: { kind: 'dockie_holders' } }); }
   // YouTube: "views in the first 24 h of the next video", one question per channel and format
@@ -861,7 +868,7 @@ export async function handleOracle(req, res, url) {
   try {
     const u = authUser(req);
     if (p === '/callout/api/markets' && req.method === 'GET') {
-      const list = db.markets.filter((m) => m.status !== 'void').map((m) => pub(m, u?.id)).sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || Date.parse(a.closesAt) - Date.parse(b.closesAt));
+      const list = db.markets.filter((m) => m.status !== 'void').map((m) => pub(m, u?.id)).sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1) || (!!b.pin - !!a.pin) || Date.parse(a.closesAt) - Date.parse(b.closesAt));
       json(res, 200, { markets: list, me: u ? u.id : null });
       return true;
     }

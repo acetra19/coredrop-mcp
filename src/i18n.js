@@ -52,6 +52,8 @@ const Q = [
     ? `Liegt die Marktkapitalisierung von ${m[1]} ${deAt('on', d(3))} bei mindestens ${m[2]}?` : `${d(3).ja}に${m[1]}の時価総額は${m[2]}以上？`, 3],
   [/^how many dOckie holders will there be (on|at) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viele dOckie-Halter gibt es ${deAt(m[1], d(2))}?` : `${d(2).ja}のdOckie保有者数は？`, 2],
+  [/^how many QPON coupons will be issued (?:from now until|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Wie viele QPON-Gutscheine werden ${deAt('by', d(1))} ausgestellt?` : `${d(1).ja}までに発行されるQPONクーポンの数は？`, 1],
   [/^how much dOckie will be burned on the dOckie Wall (?:from now until|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viel dOckie wird ${deAt('by', d(1))} auf der dOckie-Wand verbrannt?` : `${d(1).ja}までにdOckieウォールでバーンされるdOckieの量は？`, 1],
   [/^will dOckie have at least ([\d,]+) holders (?:at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
@@ -110,6 +112,8 @@ const S = [
     ? `Adressen, die dOckie halten, auf der Kette gezählt${m[1] ? ' am letzten Tag des Monats, 20:00 Uhr' : ''}.` : `dOckieを保有するアドレス数(オンチェーンで集計${m[1] ? '、月末日 20:00 CET' : ''})。`],
   [/^Addresses holding any dOckie, counted from the token's on-chain transfers \(burn address excluded\)\.$/, (m, lang) => lang === 'de'
     ? 'Adressen, die dOckie halten, gezählt aus den Überweisungen auf der Kette (ohne Burn-Adresse).' : 'dOckieを保有するアドレス数(オンチェーンの送金から集計、バーンアドレスを除く)。'],
+  [/^New QPON minted on the Load Qpon contract \((\S+)\) until then \(total then minus ([\d,]+) now\)\.$/, (m, lang) => (lang === 'de' ? `Neu gemintete QPON auf dem Load-Qpon-Contract (${m[1]}) bis dahin (Gesamtzahl dann minus ${num(m[2], lang)} heute).` : `それまでにLoad Qponコントラクト(${m[1]})で新たにミントされるQPON(その時点の合計から現在の${m[2]}を引いた数)。`)],
+  [/^New QPON minted on the Load Qpon contract \((\S+)\) until the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => (lang === 'de' ? `Neu gemintete QPON auf dem Load-Qpon-Contract (${m[1]}) bis zum letzten Tag des Monats, 20:00 Uhr (Gesamtzahl dann minus ${num(m[2], lang)} heute).` : `月末日 20:00 (CET)までにLoad Qponコントラクト(${m[1]})で新たにミントされるQPON(その時点の合計から現在の${m[2]}を引いた数)。`)],
   [/^Burned dOckie between (.+?) and the last day of the month, 20:00 CET \(total then minus ([\d,]+) now\)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Verbrannte dOckie zwischen ${d.de} und dem letzten Tag des Monats, 20:00 Uhr (Gesamtwert dann minus ${num(m[2], lang)} heute).` : `${d.ja}から月末日 20:00 (CET)までにバーンされたdOckie(その時点の合計から現在の${m[2]}を引いた量)。`; }],
   [/^Counts visible posts at (.+)\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `Zählt die sichtbaren Posts am ${d.de}.` : `${d.ja}時点の表示中の投稿数。`; }],
   [/^Visible posts on the dOckie Wall at the resolution time\.$/, (m, lang) => (lang === 'de' ? 'Sichtbare Posts auf der dOckie-Wand zum Auflösezeitpunkt.' : '確定時刻のdOckieウォールの表示中の投稿数。')],

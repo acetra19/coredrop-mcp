@@ -14,7 +14,7 @@ export const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6';
 export const CTN = 'cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c';
 const DOCKIE_POOL = 'cb42ba3c5692ab15c683df5dbf5fb99638b94017ac84'; // dOckie/CTN
 const BURN = 'cb79000000000000000000000000000000000000dead';
-export const KEYS = ['xcb', 'ctn', 'dockie', 'holders', 'burn', 'wall'];
+export const KEYS = ['xcb', 'ctn', 'dockie', 'holders', 'burn', 'wall', 'qpon'];
 
 let st = { s: Object.fromEntries(KEYS.map((k) => [k, []])), supply: { xcb: 77321290, ctn: 221278000, at: 0 }, boot: {} };
 try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); st = { ...st, ...j, s: { ...st.s, ...j.s } }; } catch { /* fresh */ }
@@ -59,6 +59,23 @@ function holdersAfter(logs, maxBlock = Infinity) {
   bal.delete('0'.repeat(44)); bal.delete(BURN);
   return [...bal.values()].filter((v) => v > 0n).length;
 }
+// QPON (Load Qpon, CBC721 coupon NFT on Core): "issued" = mints (Transfer from the zero address). Redeemed coupons are burned, so totalSupply would fall; mints only grow.
+export const QPON = 'cb717738e37de5d4cd9ff405d9b77a5f18cf0d51e830';
+let qponCache = { at: 0, logs: null }; const blockTs = new Map();
+async function qponMints() {
+  if (Date.now() - qponCache.at < 5 * 60_000 && qponCache.logs) return qponCache.logs;
+  const logs = await rpc('xcb_getLogs', [{ fromBlock: '0x0', toBlock: 'latest', address: QPON, topics: [TOPIC_TRANSFER] }]);
+  const mints = logs.filter((l) => /^0x0+$/.test(l.topics[1]));
+  qponCache = { at: Date.now(), logs: mints }; return mints;
+}
+/** Mints per day over the last 14 days (or since the contract started, if younger). */
+export async function qponRate() {
+  const ms = await qponMints(); if (!ms.length) return 0;
+  for (const l of ms) if (!blockTs.has(l.blockNumber)) { const b = await rpc('xcb_getBlockByNumber', [l.blockNumber, false]); blockTs.set(l.blockNumber, parseInt(b.timestamp, 16) * 1000); }
+  const now = Date.now(), from = now - 14 * 86400_000; const first = Math.min(...ms.map((l) => blockTs.get(l.blockNumber)));
+  const n = ms.filter((l) => blockTs.get(l.blockNumber) >= from).length;
+  return n / Math.max(1, (now - Math.max(from, first)) / 86400_000);
+}
 async function dockieHolders() { return holdersAfter(await dockieTransfers()); }
 /** Circulating supply (CoinGecko, refreshed daily; it barely moves). Market cap = Ping price x this. */
 async function refreshSupply() {
@@ -75,6 +92,7 @@ export const supply = () => ({ xcb: st.supply.xcb, ctn: st.supply.ctn });
 const LIVE = {
   xcb: xcbUsd, ctn: ctnUsd, dockie: dockieCtn, holders: dockieHolders,
   burn: async () => Math.round(Number(await totalBurned())), wall: async () => wallPostCount(),
+  qpon: async () => (await qponMints()).length,
 };
 /** Current value of a feed (null if the source is down). */
 export async function live(key) { try { const v = await LIVE[key](); return Number.isFinite(v) ? v : null; } catch { return null; } }
@@ -97,7 +115,7 @@ let tick = 0;
 async function sample() {
   const t = Date.now();
   const hourly = tick++ % 6 === 0;
-  for (const k of ['xcb', 'ctn', 'dockie', ...(hourly ? ['holders', 'burn', 'wall'] : [])]) push(k, t, await live(k));
+  for (const k of ['xcb', 'ctn', 'dockie', ...(hourly ? ['holders', 'burn', 'wall', 'qpon'] : [])]) push(k, t, await live(k));
   await refreshSupply();
   save();
 }
@@ -176,7 +194,7 @@ function trend(key, days = 14) {
 }
 const clampP = (p) => Math.max(3, Math.min(97, Math.round(p)));
 const fmt = (v, unit) => unit === 'USD' ? '$' + Number(v).toLocaleString('en', { maximumFractionDigits: v >= 1000 ? 0 : 4 }) : Number(v).toLocaleString('en', { maximumFractionDigits: 4 }) + (unit ? ' ' + unit : '');
-const feedOf = (kind) => kind.startsWith('xcb') ? 'xcb' : kind.startsWith('ctn') ? 'ctn' : kind.startsWith('dockie_price') ? 'dockie' : kind.startsWith('dockie_holders') ? 'holders' : kind.startsWith('burn') ? 'burn' : kind.startsWith('wall') ? 'wall' : null;
+const feedOf = (kind) => kind.startsWith('xcb') ? 'xcb' : kind.startsWith('ctn') ? 'ctn' : kind.startsWith('dockie_price') ? 'dockie' : kind.startsWith('dockie_holders') ? 'holders' : kind.startsWith('burn') ? 'burn' : kind.startsWith('qpon') ? 'qpon' : kind.startsWith('wall') ? 'wall' : null;
 export const feedFor = feedOf;
 export const isMcap = (kind) => kind.includes('_mcap');
 
@@ -202,7 +220,7 @@ export async function botCall(m, measureNow) {
     return { value: round(curV, curV >= 1000 ? 0 : 6), why: `Random walk: best guess is today's ${fmt(curV, m.unit)}; 2 in 3 chance between ${fmt(round(lo, 6), m.unit)} and ${fmt(round(hi, 6), m.unit)}.` };
   }
   // counts: extrapolate the 14-day trend
-  const slope = Math.max(0, trend(key)); const base = k === 'burn_delta' ? cur - (r.base || 0) : cur;
+  const slope = Math.max(0, key === 'qpon' ? await qponRate().catch(() => 0) : trend(key)); const base = k === 'burn_delta' || k === 'qpon_delta' ? cur - (r.base || 0) : cur;
   const proj = base + slope * days;
   if (m.type === 'yesno') { const spread = Math.max(1, Math.sqrt(Math.max(1, slope * days)) * 1.5 + slope * days * 0.5); return { value: clampP(100 * (1 - Phi((r.n - proj) / spread))), why: `Now ${fmt(base)}, trend +${Math.round(slope * 10) / 10}/day → about ${fmt(Math.round(proj))} by then, target ${fmt(r.n)}.` }; }
   return { value: Math.round(proj), why: `Now ${fmt(base)}, trend +${Math.round(slope * 10) / 10}/day over 14 days.` };
