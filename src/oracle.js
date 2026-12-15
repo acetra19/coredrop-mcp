@@ -28,6 +28,11 @@ const SEED = [
     detail: 'Counts visible posts at 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'wall_posts_at_least', n: 10 } },
   { id: 'ping-cmc-2026', type: 'yesno', question: 'Will Ping Exchange be listed on CoinMarketCap by 31 December 2026?',
     detail: 'Resolves YES if Ping (the exchange where XCB and CTN trade) appears in the CoinMarketCap exchange list by 31 Dec 2026, 23:59 CET.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'cmc_exchange', match: 'ping' }, pin: true },
+  // Core ecosystem (16.12., Flo, after the CoDeTech "Release First, Then Make Noise" short): no feed can tell, resolved by hand
+  { id: 'core-campaign-2027-01', type: 'yesno', question: "Will Core's big marketing campaign start before 31 January 2027?",
+    detail: 'YES if a new public marketing campaign for Core that reaches beyond the crypto community (like the planned street campaigns) has visibly started by 31 January 2027, 23:59 CET. Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
+  { id: 'coreport-live-2027-01', type: 'yesno', question: 'Will CorePort go live for everyone before 31 January 2027?',
+    detail: 'YES if CorePort is publicly released and usable by anyone by 31 January 2027, 23:59 CET (a closed beta does not count). Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
   // fun questions (15.12., Flo): all settle automatically, on chain or from the game itself
   { id: 'fun-crowd-2026-12', type: 'number', unit: 'players', question: 'How many players will call this very question before Sunday 27 December, 23:59?',
     detail: 'Counts the players with a call on this question when it closes. Yes, your call counts too. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-27T22:59:00Z', resolver: { kind: 'crowd_count', guess: 12 } },
@@ -231,6 +236,7 @@ function categoryOf(m) {
   if (k.startsWith('yt_')) return 'Video';
   if (k === 'token_listed' || k === 'cmc_exchange') return 'Listings';
   if (FUN.has(k)) return 'Fun';
+  if (k === 'manual') return 'Core';
   if (k.startsWith('qpon')) return 'QPON';
   if (k.startsWith('dockie_price')) return 'Market';
   return 'dOckie';

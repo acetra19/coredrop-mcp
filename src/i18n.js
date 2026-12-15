@@ -52,6 +52,8 @@ const Q = [
     ? `Liegt die Marktkapitalisierung von ${m[1]} ${deAt('on', d(3))} bei mindestens ${m[2]}?` : `${d(3).ja}に${m[1]}の時価総額は${m[2]}以上？`, 3],
   [/^how many dOckie holders will there be (on|at) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viele dOckie-Halter gibt es ${deAt(m[1], d(2))}?` : `${d(2).ja}のdOckie保有者数は？`, 2],
+  [/^Will Core's big marketing campaign start before 31 January 2027\?$/i, (m, d, lang) => (lang === 'de' ? 'Startet Cores große Marketingkampagne vor dem 31. Januar 2027?' : 'Coreの大規模マーケティングキャンペーンは2027年1月31日までに始まる？')],
+  [/^Will CorePort go live for everyone before 31 January 2027\?$/i, (m, d, lang) => (lang === 'de' ? 'Geht CorePort vor dem 31. Januar 2027 für alle live?' : 'CorePortは2027年1月31日までに一般公開される？')],
   [/^How many players will call this very question before (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Wie viele Spieler tippen ${deAt('by', d(1))} auf genau diese Frage?` : `${d(1).ja}までに、まさにこの質問に何人が予想する？`, 1],
   [/^Lucky 7: will the XCB price on (.+) end in a 7\?$/i, (m, d, lang) => lang === 'de'
@@ -120,6 +122,9 @@ const S = [
     ? `Adressen, die dOckie halten, auf der Kette gezählt${m[1] ? ' am letzten Tag des Monats, 20:00 Uhr' : ''}.` : `dOckieを保有するアドレス数(オンチェーンで集計${m[1] ? '、月末日 20:00 CET' : ''})。`],
   [/^Addresses holding any dOckie, counted from the token's on-chain transfers \(burn address excluded\)\.$/, (m, lang) => lang === 'de'
     ? 'Adressen, die dOckie halten, gezählt aus den Überweisungen auf der Kette (ohne Burn-Adresse).' : 'dOckieを保有するアドレス数(オンチェーンの送金から集計、バーンアドレスを除く)。'],
+  [/^YES if a new public marketing campaign for Core that reaches beyond the crypto community \(like the planned street campaigns\) has visibly started by 31 January 2027, 23:59 CET\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn bis zum 31. Januar 2027, 23:59 Uhr eine neue öffentliche Marketingkampagne für Core sichtbar gestartet ist, die über die Krypto-Community hinausgeht (wie die geplanten Straßenkampagnen).' : '2027年1月31日 23:59 (CET)までに、暗号資産コミュニティの外にも届くCoreの新しい公開マーケティングキャンペーン(予定されているストリートキャンペーンなど)が目に見えて始まっていればYES。')],
+  [/^YES if CorePort is publicly released and usable by anyone by 31 January 2027, 23:59 CET \(a closed beta does not count\)\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn CorePort bis zum 31. Januar 2027, 23:59 Uhr öffentlich veröffentlicht und für alle nutzbar ist (eine geschlossene Beta zählt nicht).' : '2027年1月31日 23:59 (CET)までにCorePortが一般公開され、誰でも使えるようになればYES(クローズドベータは対象外)。')],
+  [/^Resolved by hand by the CalloutCore team, based on official Core channels\.$/, (m, lang) => (lang === 'de' ? 'Wird vom CalloutCore-Team von Hand aufgelöst, anhand der offiziellen Core-Kanäle.' : 'Coreの公式チャンネルをもとに、CalloutCoreチームが手動で確定します。')],
   [/^Counts the players with a call on this question when it closes\.$/, (m, lang) => (lang === 'de' ? 'Gezählt werden die Spieler mit einem Tipp auf diese Frage, wenn sie schließt.' : '締切時点でこの質問に予想しているプレイヤー数を数えます。')],
   [/^Yes, your call counts too\.$/, (m, lang) => (lang === 'de' ? 'Ja, dein Tipp zählt mit.' : 'もちろんあなたの予想も数に入ります。')],
   [/^XCB price on Ping, median of the last hour before (.+), rounded to 4 decimals\.$/, (m, lang) => { const d = date(m[1]); if (!d) return null; return lang === 'de' ? `XCB-Kurs auf Ping, Median der letzten Stunde vor ${d.de}, auf 4 Nachkommastellen gerundet.` : `Pingでの${d.ja}直前1時間のXCB価格の中央値(小数点以下4桁に丸める)。`; }],
