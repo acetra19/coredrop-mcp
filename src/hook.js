@@ -21,7 +21,7 @@ const saveNow = () => { clearTimeout(saveT); fs.mkdirSync(path.dirname(FILE), { 
 
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 export const PRIZE = {
-  day: () => num('HOOK_DAY_PRIZE', 10_000), month: () => [num('HOOK_MONTH_1', 100_000), num('HOOK_MONTH_2', 50_000), num('HOOK_MONTH_3', 25_000)],
+  day: () => [num('HOOK_DAY_1', 10_000), num('HOOK_DAY_2', 5_000), num('HOOK_DAY_3', 2_500)], month: () => [num('HOOK_MONTH_1', 100_000), num('HOOK_MONTH_2', 50_000), num('HOOK_MONTH_3', 25_000)],
   dayMin: () => num('HOOK_DAY_MIN_PLAYERS', 3), monthMin: () => num('HOOK_MONTH_MIN_PLAYERS', 5), budget: () => num('HOOK_BUDGET', 2_000_000), start: '2026-12-16',
 };
 const PTS = (place) => (place === 1 ? 10 : place === 2 ? 7 : place === 3 ? 5 : place <= 10 ? 3 : 1); // month points per day placement
@@ -127,7 +127,7 @@ async function overview(u) {
   const day = dayKey(); const D = dayDb(day); const course = await courseFor(day);
   const me = u ? D.players[u.id] : null;
   const y = db.days[prevDay(day)]; const yb = y ? board(y, 1)[0] : null;
-  const pays = Object.values(db.pay).filter((e) => e.status === 'ok').slice(-5).reverse().map((e) => ({ kind: e.kind, period: e.period, place: e.place, amount: e.amount, ...pubName(e.uid) }));
+  const pays = Object.values(db.pay).filter((e) => e.status === 'ok').slice(-8).reverse().map((e) => ({ kind: e.kind, period: e.period, place: e.place, amount: e.amount, ...pubName(e.uid) }));
   return {
     day, coreV: CORE_V, course, best: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u?.id)),
     me: u ? { id: u.id, ...pubName(u.id), best: me?.best ?? null, bestPct: me?.best != null ? 100 : me?.bestX ? pct(me.bestX) : null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me && (me.best != null || me.bestX > 0) ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
@@ -143,10 +143,13 @@ function queuePrizes() {
   const today = dayKey();
   for (const [day, D] of Object.entries(db.days)) {
     if (day >= today || day < PRIZE.start) continue;
-    const key = 'd:' + day; if (db.pay[key]) continue;
     const b = board(D, 1e9);
-    if (b.length < PRIZE.dayMin()) // players who got anywhere (finish or crash) count { db.pay[key] = { kind: 'day', period: day, status: 'too_few_players', players: b.length }; continue; }
-    db.pay[key] = { kind: 'day', period: day, place: 1, uid: b[0].uid, amount: PRIZE.day(), status: 'queued', time: b[0].time, pct: b[0].pct, players: b.length };
+    PRIZE.day().forEach((amount, k) => {
+      const key = `d:${day}:${k + 1}`; if (db.pay[key]) return;
+      if (b.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'day', period: day, place: k + 1, status: 'too_few_players', players: b.length }; return; } // players who got anywhere (finish or crash) count
+      if (!b[k] || !amount) return;
+      db.pay[key] = { kind: 'day', period: day, place: k + 1, uid: b[k].uid, amount, status: 'queued', time: b[k].time, pct: b[k].pct, players: b.length };
+    });
   }
   const month = monthOf(today);
   const months = new Set(Object.keys(db.days).map(monthOf));
@@ -162,9 +165,9 @@ function queuePrizes() {
   }
 }
 const TXT = {
-  en: { day: '🪝 <b>{a} $DOCKIE for the best dOckie Hook run of {p}!</b> It is already in your Core wallet.', month: '🪝 <b>{a} $DOCKIE for place #{n} in the dOckie Hook month {p}!</b> It is already in your Core wallet.' },
-  de: { day: '🪝 <b>{a} $DOCKIE für den besten dOckie-Hook-Lauf am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
-  ja: { day: '🪝 <b>{p}のdOckie Hookベストランで{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
+  en: { day: '🪝 <b>{a} $DOCKIE for place #{n} in dOckie Hook on {p}!</b> It is already in your Core wallet.', month: '🪝 <b>{a} $DOCKIE for place #{n} in the dOckie Hook month {p}!</b> It is already in your Core wallet.' },
+  de: { day: '🪝 <b>{a} $DOCKIE für Platz {n} bei dOckie Hook am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
+  ja: { day: '🪝 <b>{p}のdOckie Hookで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
 };
 async function payRound() {
   if (payBusy) return; payBusy = true;
