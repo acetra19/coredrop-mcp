@@ -13,6 +13,7 @@ import { tr as i18n, LANGS } from './i18n.js';
 import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botName } from './telegram.js';
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
 import { rules as reasonRules, moderate, moderateImage, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
+import { pickMissions, progress, missionText, helps, BONUS } from './missions.js';
 import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -279,15 +280,20 @@ const monthKey = (iso) => String(iso).slice(0, 7);
 export const MIN_SETTLED = 3; // settled calls in a month to qualify for the monthly prize
 
 /** Everything about one caller, computed from settled questions. */
-export const DAILY_BONUS = 10; // points for finishing all daily missions, counts for the month board
 const dayKeyB = (t) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
-function missionsDone(T) { return (T.daily ? 1 : 0) + (T.touched >= 3 ? 1 : 0) + (T.reasons >= 1 ? 1 : 0); }
+/** Today's mission ids (missions.js), fixed once per day so they never change under a player. */
+function missionsToday() {
+  const day = dayKeyB(Date.now());
+  if (db.missions?.day !== day) { db.missions = { day, ids: pickMissions(day, db.markets.filter(isOpen), categoryOf, db.missions?.ids) }; save(); }
+  return db.missions.ids;
+}
+const dailyBonus = () => BONUS[missionsToday().length] || BONUS[3]; // points for finishing all missions, counts for the month board
 /** Award the daily bonus once all missions of today are done; stored, so later edits never take it away. */
 function checkDaily(uid) {
   const k = dayKeyB(Date.now()); if (db.daily?.[uid]?.[k]) return false;
   const T = statsOf(uid, monthKey(new Date().toISOString())).today;
-  if (missionsDone(T) < 3) return false;
-  ((db.daily ||= {})[uid] ||= {})[k] = DAILY_BONUS; save(); return true;
+  if (T.missions.some((x) => x.v < x.n)) return false;
+  ((db.daily ||= {})[uid] ||= {})[k] = dailyBonus(); save(); return true;
 }
 function statsOf(id, month) {
   const out = { points: 0, monthPoints: 0, monthSettled: 0, monthRight: 0, vsCrowd: 0, calls: 0, settled: 0, right: 0, streak: 0, bestStreak: 0, updates: 0, dayStreak: 0, badges: [], history: [] };
@@ -301,14 +307,15 @@ function statsOf(id, month) {
   let bestDay = 0; { const sorted = [...days].sort(); let run = 0, prev = null; for (const d of sorted) { const cur = Date.parse(d + 'T12:00:00Z'); run = prev !== null && cur - prev <= 86400_000 + 3600_000 ? run + 1 : 1; prev = cur; bestDay = Math.max(bestDay, run); } }
   out.bestDayStreak = bestDay;
   const todayK = dayKey(Date.now()); const todayLog = mine.filter((e) => dayKey(e.at) === todayK);
-  const firstSeen = new Set(); const todayCalls = new Set(), todayCats = new Set(); let todayUpd = 0;
-  for (const e of mine) { const m = db.markets.find((x) => x.id === e.market); if (dayKey(e.at) === todayK) { if (firstSeen.has(e.market)) todayUpd++; else todayCalls.add(e.market); if (m) todayCats.add(categoryOf(m)); } firstSeen.add(e.market); }
+  const firstSeen = new Set(); const todayCalls = new Set(), todayCats = new Set(), touched = [], updated = new Set(); let todayUpd = 0;
+  for (const e of mine) { const m = db.markets.find((x) => x.id === e.market); if (dayKey(e.at) === todayK) { if (firstSeen.has(e.market)) { todayUpd++; updated.add(e.market); } else todayCalls.add(e.market); if (m) { todayCats.add(categoryOf(m)); touched.push({ m, at: Date.parse(e.at) }); } } firstSeen.add(e.market); }
   out.today = { calls: todayCalls.size, updates: todayUpd, categories: todayCats.size, actions: todayLog.length };
-  // daily missions (16.12.): daily question called, 3 questions called or updated, one reason written → stored bonus
+  // daily missions: rotating set of the day (missions.js), all done → stored bonus
   out.today.touched = new Set(todayLog.map((e) => e.market)).size;
   out.today.daily = todayLog.some((e) => String(db.markets.find((x) => x.id === e.market)?.series || '').startsWith('d-'));
   out.today.reasons = Object.values(db.reasons || {}).filter((r) => r[id] && r[id].status !== 'hidden' && dayKey(r[id].at) === todayK).length;
-  out.today.bonus = db.daily?.[id]?.[todayK] || 0; out.today.bonusSize = DAILY_BONUS;
+  out.today.bonus = db.daily?.[id]?.[todayK] || 0; out.today.bonusSize = dailyBonus();
+  out.today.missions = progress(missionsToday(), { touched, updated, reasons: out.today.reasons }, categoryOf);
   const created = db.markets.filter((m) => m.by === id);
   const resolved = db.markets.filter((m) => m.status === 'resolved').sort((a, b) => Date.parse(a.resolvedAt) - Date.parse(b.resolvedAt));
   for (const m of db.markets) if (db.tips[m.id]?.[id]) out.calls++;
@@ -543,7 +550,7 @@ const TG = {
     me: '📊 <b>{n}</b>\nThis month: <b>{m}</b> points{pl}\nAll time: {p} points · {s} settled · 🔥 {d} day streak\n{e}', place: ' · place #{p}', qualify: '🎁 You qualify for this month\'s prize.', need: '🎁 {n} more settled calls to qualify for the prize.',
     ref_paid: '🎁 <b>{a} $DOCKIE for your invite!</b> {n} has made 100 calls. It is already in your Core wallet.',
     pref_daily: 'Evening reminder if you have not played today', streak_end: '🔥 <b>Your {n}-day streak ends at midnight.</b> One call today keeps it alive.', daily_wait: '🗓 <b>Your daily missions are waiting.</b>',
-    missions: 'Call the daily question, call or update 3 questions and write one reason: <b>+{b} bonus points</b> for this month.',
+    missions: 'All done: <b>+{b} bonus points</b> for this month.',
     open_for_you: '🗳 <b>Open for you</b>', open_all: '🗳 <b>Open</b>', all_called: '✨ You have called everything that is open. Nice.', help: 'Commands: /open, /me, /settings, /stop',
   },
   de: {
@@ -557,7 +564,7 @@ const TG = {
     me: '📊 <b>{n}</b>\nDiesen Monat: <b>{m}</b> Punkte{pl}\nGesamt: {p} Punkte · {s} aufgelöst · 🔥 {d} Tage in Folge\n{e}', place: ' · Platz {p}', qualify: '🎁 Du bist für den Monatspreis qualifiziert.', need: '🎁 Noch {n} aufgelöste Tipps bis zur Qualifikation für den Preis.',
     ref_paid: '🎁 <b>{a} $DOCKIE für deine Einladung!</b> {n} hat 100 Tipps abgegeben. Sie sind schon in deiner Core-Wallet.',
     pref_daily: 'Abend-Erinnerung, wenn du heute noch nicht getippt hast', streak_end: '🔥 <b>Deine Serie von {n} Tagen endet um Mitternacht.</b> Ein Tipp heute hält sie am Leben.', daily_wait: '🗓 <b>Deine Tagesmissionen warten.</b>',
-    missions: 'Tagesfrage tippen, 3 Fragen tippen oder ändern und eine Begründung schreiben: <b>+{b} Bonuspunkte</b> für diesen Monat.',
+    missions: 'Alle geschafft: <b>+{b} Bonuspunkte</b> für diesen Monat.',
     open_for_you: '🗳 <b>Offen für dich</b>', open_all: '🗳 <b>Offen</b>', all_called: '✨ Du hast alles Offene getippt. Stark.', help: 'Befehle: /open, /me, /settings, /stop',
   },
   ja: {
@@ -571,7 +578,7 @@ const TG = {
     me: '📊 <b>{n}</b>\n今月:<b>{m}</b> ポイント{pl}\n通算:{p} ポイント · 確定{s}件 · 🔥 {d}日連続\n{e}', place: ' · {p}位', qualify: '🎁 今月の賞金の対象です。', need: '🎁 賞金対象まであと確定予想{n}件。',
     ref_paid: '🎁 <b>招待報酬 {a} $DOCKIE!</b> {n}さんが100回予想しました。すでにあなたのCoreウォレットに届いています。',
     pref_daily: 'その日まだ予想していない場合の夜のリマインド', streak_end: '🔥 <b>{n}日連続記録は深夜0時に途切れます。</b>今日1回予想すれば続きます。', daily_wait: '🗓 <b>デイリーミッションが待っています。</b>',
-    missions: '今日の質問を予想、3つの質問を予想または更新、理由を1つ書く:今月の<b>ボーナス+{b}ポイント</b>。',
+    missions: 'すべて達成で今月の<b>ボーナス+{b}ポイント</b>。',
     open_for_you: '🗳 <b>あなた向けの受付中の質問</b>', open_all: '🗳 <b>受付中</b>', all_called: '✨ 受付中の質問はすべて予想済みです。すごい!', help: 'コマンド:/open、/me、/settings、/stop',
   },
 };
@@ -624,7 +631,9 @@ function tgDaily() {
     const L = pickLang(t.lang); const dq = db.markets.find((m) => isOpen(m) && String(m.series || '').startsWith('d-') && !db.tips[m.id]?.[uid]);
     tgSend(t.chat, `${st.dayStreak >= 1 ? tt(L, 'streak_end', { n: st.dayStreak }) : tt(L, 'daily_wait')}
 
-${tt(L, 'missions', { b: DAILY_BONUS })}`, [[{ text: tt(L, 'open_app'), url: dq ? qLink(dq) : APP }]]);
+${st.today.missions.map((x) => `${x.icon} ${missionText(x.id, L)}`).join('\n')}
+
+${tt(L, 'missions', { b: st.today.bonusSize })}`, [[{ text: tt(L, 'open_app'), url: dq ? qLink(dq) : APP }]]);
   }
   if (changed) save();
 }
@@ -1110,6 +1119,12 @@ export async function handleOracle(req, res, url) {
       if (!u) { json(res, 401, { error: 'Please log in with CorePass.' }); return true; }
       let cert = null; try { cert = await certified(u.id); } catch { /* shown as unknown */ }
       const st = statsOf(u.id, monthKey(new Date().toISOString()));
+      const playable = db.markets.filter(isOpen).sort((a, b) => (db.tips[a.id]?.[u.id] ? 1 : 0) - (db.tips[b.id]?.[u.id] ? 1 : 0)); // not called yet first
+      for (const x of st.today.missions) { // text in the player's language + a question to jump to
+        x.text = missionText(x.id, res.lang);
+        const own = x.id === 'reason' || x.id === 'update2';
+        if (x.v < x.n) x.go = playable.find((m) => own ? db.tips[m.id]?.[u.id] && !(x.id === 'reason' && db.reasons?.[m.id]?.[u.id]) : helps(x.id, m, categoryOf))?.id;
+      }
       json(res, 200, { id: u.id, ...profileOf(u.id), raw: db.profiles[u.id] || {}, kyc: kycMode(), certified: cert, league: leagueOf(u.id), share: monthShare(u.id), telegram: { enabled: tgEnabled() && !!botName(), linked: !!db.tg?.users?.[u.id] }, ref: refMine(u.id), pot: potOf(monthKey(new Date().toISOString())), ...st }); return true;
     }
     if (p === '/callout/api/profile' && req.method === 'POST') {
