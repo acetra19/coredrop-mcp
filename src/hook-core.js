@@ -1,0 +1,146 @@
+// dOckie Hook: course + deterministic physics, shared by the browser game and the server.
+// The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
+// physics (bit-identical in every JS engine) and nothing random happens inside step().
+export const CORE_V = 2;
+export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
+
+export function rng(seed) {
+  let a = 0; for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) | 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/** Daily course. blocks: real Core blocks [{blk, tx}] (strength from tx count), or null for simulated ones. */
+export function buildCourse(day, blocks) {
+  const R = rng('hook-' + day);
+  const anchors = [], ores = [], gas = [];
+  let x = 360, i = 0, blk = 20100000;
+  // with real blocks: the busiest ~12 % pull hard, and about every fifth block is one of the emptiest and breaks
+  // (Core has many empty blocks, so not every empty block can break)
+  let lo = 2, hi = 60, pWeak = 1;
+  if (blocks && blocks.length) {
+    const s = blocks.map((b) => b.tx).sort((a, b) => a - b); lo = s[0]; hi = Math.max(lo + 1, s[Math.floor(s.length * 0.88)]);
+    pWeak = Math.min(1, (0.2 * s.length) / s.filter((v) => v === lo).length);
+  }
+  while (x < X_END - 200) {
+    let tx, b;
+    if (blocks && blocks.length) { const B = blocks[i % blocks.length]; tx = B.tx; b = B.blk; }
+    else { tx = Math.floor(R() < 0.18 ? R() * 3 : R() < 0.2 ? 60 + R() * 80 : 6 + R() * 40); b = blk += 7 + Math.floor(R() * 9); }
+    const coin = R();
+    const type = anchors.length < 2 ? 'normal' : tx <= lo && coin < pWeak ? 'weak' : tx >= hi ? 'strong' : 'normal';
+    const y = anchors.length === 0 ? 250 : Math.round(180 + R() * 280 - (R() < 0.25 ? 110 : 0));
+    anchors.push({ x: Math.round(x), y, type, tx, blk: b });
+    if (R() < 0.5) ores.push({ x: Math.round(x + 90 + R() * 80), y: Math.round(y + 120 + R() * 160) });
+    x += 230 + R() * 140; i++;
+  }
+  for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
+  return { day, real: !!(blocks && blocks.length), anchors, ores, gas };
+}
+
+const len = (x, y) => Math.sqrt(x * x + y * y);
+
+/** One run. ghost: {p:[[x,y],...]} sampled every 2 frames (hookable as a short tow); echoes: [[x,y],...] from your last run. */
+export function createSim(course, { ghost = null, echoes = [] } = {}) {
+  const anchors = course.anchors.map((a) => ({ ...a, broken: false }));
+  const ores = course.ores.map((o) => ({ ...o, got: false }));
+  const ech = echoes.map(([x, y]) => ({ x, y, used: false, type: 'echo' }));
+  const S = { P: { x: 120, y: 380, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, running: false, done: false, dead: false,
+    rec: [], releases: [], inputs: [], anchors, ores, echoes: ech, gas: course.gas, ghost };
+  const queue = [];
+  let ev = [];
+
+  const gPos = (f) => { const g = S.ghost; if (!g) return null; const i = Math.floor(f / 2); const a = g.p[i], b = g.p[i + 1]; if (!a) return null; if (!b) return { x: a[0], y: a[1], end: true }; const k = (f % 2) / 2; return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k }; };
+  const ghostSpeed = (f) => { const a = gPos(f), b = gPos(f + 2); return a && b ? len(b.x - a.x, b.y - a.y) / (2 * DT) : 0; };
+  function target() {
+    const P = S.P; let best = null, bs = -1e9;
+    const consider = (o, kind, bonus) => {
+      const dx = o.x - P.x, dy = o.y - P.y, d = len(dx, dy);
+      if (d > 520 || d < 40 || dx < -70 || dy > 60) return;
+      const s = dx - Math.abs(d - 260) * 0.45 + bonus; if (s > bs) { bs = s; best = { o, kind }; }
+    };
+    for (const a of S.anchors) if (!a.broken && a.x > P.x - 300 && a.x < P.x + 500) consider(a, 'a', a.type === 'strong' ? 25 : 0);
+    for (const e of S.echoes) if (!e.used) consider(e, 'e', 15);
+    if (S.running && S.ghost && S.t >= S.gCool) { const gp = gPos(S.frame); if (gp && !gp.end) consider(gp, 'g', 40); }
+    return best;
+  }
+  const pivot = () => (!S.hook ? null : S.hook.kind === 'g' ? gPos(S.frame) || S.hook.o : S.hook.o);
+  function attach() {
+    if (S.dead || S.done || S.hook) return;
+    const c = target(); if (!c) return;
+    S.hook = c; const p = pivot(); S.ropeL = Math.max(110, len(S.P.x - p.x, S.P.y - p.y)); S.hookT = 0;
+    ev.push({ e: 'attach', kind: c.kind, type: c.o.type });
+    if (!S.running) { S.running = true; S.P.vx = 520; S.P.vy = -120; ev.push({ e: 'start' }); }
+  }
+  function release(why) {
+    if (!S.hook) return;
+    if (S.hook.kind === 'g') S.gCool = S.t + 4;
+    if (S.hook.kind === 'e') S.hook.o.used = true;
+    let boost = false;
+    if (S.running && !S.dead && !S.done) {
+      if (S.P.vy < 0) { S.P.vy -= 260; S.P.vx += 60; boost = true; } // a well-timed release (on the upswing) gets a lift
+      if (S.P.y < 520) S.releases.push([Math.round(S.P.x), Math.round(S.P.y)]); // only high releases leave echo hooks
+    }
+    S.hook = null; ev.push({ e: 'release', boost, why: why || 'input' });
+  }
+  function post() {
+    const P = S.P;
+    if (S.frame % 2 === 0) S.rec.push([Math.round(P.x * 10) / 10, Math.round(P.y * 10) / 10]);
+    for (const o of S.ores) if (!o.got && Math.abs(o.x - P.x) < 30 && Math.abs(o.y - P.y) < 30) { o.got = true; S.t = Math.max(0, S.t - 0.25); ev.push({ e: 'ore', x: o.x, y: o.y }); }
+    if (P.y > FLOOR) { S.dead = true; release('crash'); ev.push({ e: 'crash' }); }
+    else if (P.x >= X_END) { S.done = true; release('finish'); ev.push({ e: 'finish', time: Math.round(S.t * 100) / 100 }); }
+    else if (S.frame >= MAX_FRAMES) { S.dead = true; release('timeout'); ev.push({ e: 'crash', timeout: true }); }
+  }
+  function physics() {
+    const P = S.P;
+    if (!S.running || S.done || S.dead) return;
+    S.t += DT; S.frame++;
+    P.vy += G * DT;
+    for (const z of S.gas) if (P.x > z.x && P.x < z.x + z.w) { P.vx -= 900 * DT; P.vy -= 300 * DT; }
+    if (S.hook) {
+      S.hookT += DT;
+      const p = pivot();
+      if (!p || (S.hook.kind === 'g' && (p.end || S.hookT > 1.2))) release('ghost');
+      else {
+        const strong = S.hook.kind === 'a' && S.hook.o.type === 'strong', weak = S.hook.kind === 'a' && S.hook.o.type === 'weak';
+        if (weak && S.hookT > 0.5) { S.hook.o.broken = true; ev.push({ e: 'break', x: S.hook.o.x, y: S.hook.o.y }); release('break'); }
+        else {
+          const dx = P.x - p.x, dy = P.y - p.y, d = len(dx, dy) || 1, nx = dx / d, ny = dy / d;
+          let tx = -ny, ty = nx; if (tx < 0) { tx = -tx; ty = -ty; }
+          const vt = P.vx * tx + P.vy * ty; if (vt > 0) { const pump = strong ? 620 : 380; P.vx += tx * pump * DT; P.vy += ty * pump * DT; }
+          S.ropeL = Math.max(150, S.ropeL - (strong ? 420 : 300) * DT);
+          const safe = FLOOR - 70 - p.y; if (S.ropeL > safe) S.ropeL = Math.max(safe, S.ropeL - 1100 * DT); // winch: a long rope never drags you into the floor
+          P.x += P.vx * DT; P.y += P.vy * DT;
+          const ex = P.x - p.x, ey = P.y - p.y, e = len(ex, ey) || 1;
+          if (e > S.ropeL) { const mx = ex / e, my = ey / e; P.x = p.x + mx * S.ropeL; P.y = p.y + my * S.ropeL; const vr = P.vx * mx + P.vy * my; if (vr > 0) { P.vx -= mx * vr; P.vy -= my * vr; } }
+          if (S.hook.kind === 'g') { const gs = ghostSpeed(S.frame) * 0.96, sp = len(P.vx, P.vy); if (gs > 50 && sp > gs) { P.vx *= gs / sp; P.vy *= gs / sp; } }
+          return post();
+        }
+      }
+    }
+    P.vx *= 1 - 0.04 * DT; if (P.vx > 1600) P.vx = 1600; P.x += P.vx * DT; P.y += P.vy * DT;
+    post();
+  }
+  return {
+    S, gPos, pivot, target,
+    press() { queue.push(1); }, unpress() { queue.push(0); },
+    /** One fixed step: applies queued inputs (recorded with this frame), then physics. Returns the events. */
+    step() {
+      ev = [];
+      while (queue.length) { const d = queue.shift(); if (S.done || S.dead) continue; S.inputs.push([S.frame, d]); if (d) attach(); else release(); }
+      physics();
+      return ev;
+    },
+  };
+}
+
+/** Server-side check: replays inputs [[frame, 1|0], ...] and returns the outcome. */
+export function replay(course, opts, inputs) {
+  const sim = createSim(course, opts); const S = sim.S; let k = 0, guard = 0;
+  if (!Array.isArray(inputs) || inputs.length > 4000) return { ok: false, error: 'bad inputs' };
+  for (let i = 1; i < inputs.length; i++) if (!(inputs[i][0] >= inputs[i - 1][0])) return { ok: false, error: 'bad order' };
+  while (!S.done && !S.dead && guard++ < MAX_FRAMES + 10) {
+    while (k < inputs.length && inputs[k][0] === S.frame) { inputs[k][1] ? sim.press() : sim.unpress(); k++; }
+    sim.step();
+    if (!S.running && (k >= inputs.length || inputs[k][0] !== S.frame)) break; // never started: nothing more can happen
+  }
+  return { ok: true, done: S.done, dead: S.dead, time: S.done ? Math.round(S.t * 100) / 100 : null, frames: S.frame, rec: S.rec, releases: S.releases, x: Math.round(S.P.x) };
+}

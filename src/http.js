@@ -16,6 +16,7 @@ import { handleTip } from './tip.js';
 import { handleWall } from './wall.js';
 import { handleQuest } from './quest.js';
 import { handleOracle } from './oracle.js';
+import { handleHook } from './hook.js';
 import { handleCards } from './cards.js';
 
 const PORT = Number(process.env.PORT || 3480);
@@ -113,6 +114,10 @@ const srv = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/callout')) {
     if (url.pathname.startsWith('/callout/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
     if (await handleOracle(req, res, url)) return;
+  }
+  if (url.pathname.startsWith('/hook/')) {
+    if (url.pathname.startsWith('/hook/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleHook(req, res, url)) return;
   }
   if (url.pathname.startsWith('/quest')) {
     if ((url.pathname.startsWith('/quest/api/') || url.pathname === '/quest/login-callback') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });

@@ -1,0 +1,231 @@
+// dOckie Hook: daily course from real Core blocks, verified runs (server replays the inputs), ghosts, boards, small dOckie prizes.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import { buildCourse, replay, CORE_V } from './hook-core.js';
+import { authUser, farmOf } from './quest.js';
+import { adminOk } from './wall.js';
+import { rpc } from './core.js';
+import { calloutRead } from './oracle.js';
+import { sendDockie, receipt, balances, payoutEnabled } from './payout.js';
+import { tgEsc } from './telegram.js';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const FILE = process.env.HOOK_DATA || path.join(DIR, '..', 'data', 'hook.json');
+let db = { course: {}, days: {}, pay: {} };
+try { db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first start */ }
+let saveT = null;
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); }, 300); };
+const saveNow = () => { clearTimeout(saveT); fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(db)); fs.renameSync(FILE + '.tmp', FILE); };
+
+const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
+export const PRIZE = {
+  day: () => num('HOOK_DAY_PRIZE', 10_000), month: () => [num('HOOK_MONTH_1', 100_000), num('HOOK_MONTH_2', 50_000), num('HOOK_MONTH_3', 25_000)],
+  dayMin: () => num('HOOK_DAY_MIN_PLAYERS', 3), monthMin: () => num('HOOK_MONTH_MIN_PLAYERS', 5), budget: () => num('HOOK_BUDGET', 2_000_000), start: '2026-12-16',
+};
+const PTS = (place) => (place === 1 ? 10 : place === 2 ? 7 : place === 3 ? 5 : place <= 10 ? 3 : 1); // month points per day placement
+
+const dayKey = (d = new Date()) => d.toISOString().slice(0, 10); // a new course every day at 00:00 UTC
+const monthOf = (day) => day.slice(0, 7);
+const prevDay = (day) => dayKey(new Date(Date.parse(day + 'T00:00:00Z') - 86400_000));
+const P = (id) => calloutRead.profileOf(id);
+const pubName = (id) => { const p = P(id); return { name: p.name, avatar: p.avatar, color: p.color, img: p.img }; };
+
+// ---------- course: yesterday's Core blocks ----------
+const building = new Map();
+async function realBlocks(day) {
+  // blocks of the previous UTC day, 72 of them spread over the day
+  const head = Number(BigInt(await rpc('xcb_blockNumber', [])));
+  const at = async (n) => { const b = await rpc('xcb_getBlockByNumber', ['0x' + n.toString(16), false]); return b ? { n, ts: Number(BigInt(b.timestamp)), tx: (b.transactions || []).length } : null; };
+  const target = Date.parse(prevDay(day) + 'T00:00:00Z') / 1000;
+  let lo = Math.max(1, head - 2_000_000), hi = head;
+  while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); const b = await at(mid); if (!b) { hi = mid; continue; } if (b.ts < target) lo = mid; else hi = mid; }
+  const end = await (async () => { let l = hi, h = head; const t2 = target + 86400; while (h - l > 1) { const m = Math.floor((l + h) / 2); const b = await at(m); if (b && b.ts < t2) l = m; else h = m; } return l; })();
+  const span = Math.max(72, end - hi), out = [];
+  for (let k = 0; k < 72; k++) { const b = await at(hi + Math.floor((k * span) / 72)); if (b) out.push({ blk: b.n, tx: b.tx }); }
+  return out.length >= 40 ? out : null;
+}
+async function courseFor(day) {
+  if (db.course[day]) return db.course[day];
+  if (!building.has(day)) building.set(day, (async () => {
+    let blocks = null; try { blocks = await realBlocks(day); } catch (e) { console.log('[hook] blocks', e.message); }
+    const c = buildCourse(day, blocks); db.course[day] = c;
+    for (const k of Object.keys(db.course).sort().slice(0, -4)) delete db.course[k]; // keep a few days
+    saveNow(); return c;
+  })().finally(() => building.delete(day)));
+  return building.get(day);
+}
+
+// ---------- runs ----------
+const dayDb = (day) => (db.days[day] ||= { players: {}, ghosts: {}, best: null, recent: [] });
+const ghostPub = (D, id) => { const g = id && D.ghosts[id]; return g ? { id, ...pubName(g.uid), time: g.time, p: g.rec } : null; };
+function board(D, limit = 20) {
+  return Object.entries(D.players).filter(([, p]) => p.best != null).sort((a, b) => a[1].best - b[1].best || a[1].bestAt.localeCompare(b[1].bestAt)).slice(0, limit)
+    .map(([uid, p], i) => ({ place: i + 1, uid, ...pubName(uid), time: p.best, runs: p.runs }));
+}
+function monthBoard(month, limit = 20) {
+  const pts = {};
+  for (const [day, D] of Object.entries(db.days)) {
+    if (monthOf(day) !== month) continue;
+    board(D, 1e9).forEach((r) => { const e = (pts[r.uid] ||= { points: 0, days: 0, wins: 0 }); e.points += PTS(r.place); e.days++; if (r.place === 1) e.wins++; });
+  }
+  return Object.entries(pts).sort((a, b) => b[1].points - a[1].points || b[1].wins - a[1].wins).slice(0, limit).map(([uid, e], i) => ({ place: i + 1, uid, ...pubName(uid), ...e }));
+}
+const lastSubmit = new Map();
+async function submit(u, b) {
+  const day = String(b.day || ''); const now = dayKey();
+  if (day !== now && !(day === prevDay(now) && Date.now() - Date.parse(now + 'T00:00:00Z') < 10 * 60_000)) return { error: 'This course has ended. Reload for today\'s course.', reload: true };
+  if (Number(b.coreV) !== CORE_V) return { error: 'The game was updated. Reload the page.', reload: true };
+  if (Date.now() - (lastSubmit.get(u.id) || 0) < 1500) return { error: 'Too fast.' };
+  lastSubmit.set(u.id, Date.now());
+  const D = dayDb(day); const me = (D.players[u.id] ||= { best: null, bestAt: null, runs: 0, fin: 0, rels: [] });
+  if (me.runs >= 1500) return { error: 'Daily run limit reached.' };
+  const course = await courseFor(day);
+  const ghost = b.ghost ? D.ghosts[b.ghost] : null;
+  if (b.ghost && !ghost) return { error: 'Ghost not found. Reload the page.', reload: true };
+  const echoes = Array.isArray(b.echoes) ? b.echoes : [];
+  const ek = JSON.stringify(echoes);
+  if (echoes.length && !me.rels.some((r) => JSON.stringify(r) === ek)) return { error: 'Echo hooks do not match your last run. Reload the page.', reload: true };
+  const inputs = Array.isArray(b.inputs) ? b.inputs.filter((x) => Array.isArray(x) && Number.isInteger(x[0]) && (x[1] === 0 || x[1] === 1)) : [];
+  const r = replay(course, { ghost: ghost ? { p: ghost.rec } : null, echoes }, inputs);
+  if (!r.ok) return { error: 'Run could not be checked: ' + r.error };
+  me.runs++; me.at = new Date().toISOString();
+  me.rels.unshift(r.releases); me.rels = me.rels.slice(0, 3);
+  const claimed = b.time == null ? null : Number(b.time);
+  const mismatch = (claimed ?? null) !== (r.time ?? null);
+  if (mismatch) console.log(`[hook] replay mismatch ${u.id.slice(0, 8)} claimed ${claimed} got ${r.time ?? 'dead@' + r.x} ua=${String(b.ua || '').slice(0, 60)}`);
+  let newBest = false, dayBest = false;
+  if (r.done) {
+    me.fin++;
+    const id = crypto.randomBytes(5).toString('hex');
+    D.ghosts[id] = { uid: u.id, time: r.time, rec: r.rec, at: me.at };
+    D.recent.unshift(id);
+    if (me.best == null || r.time < me.best) { me.best = r.time; me.bestAt = me.at; me.bestId = id; newBest = true; }
+    const cur = D.best && D.ghosts[D.best];
+    if (!cur || r.time < cur.time) { D.best = id; dayBest = true; }
+    // keep: current best, everyone's best, the last 20 finished runs and any ghost a page may still be playing against (last 30 min)
+    const keep = new Set([D.best, ...D.recent.slice(0, 20), ...Object.values(D.players).map((p) => p.bestId)]);
+    D.recent = D.recent.slice(0, 20);
+    for (const [gid, g] of Object.entries(D.ghosts)) if (!keep.has(gid) && Date.now() - Date.parse(g.at) > 30 * 60_000) delete D.ghosts[gid];
+  }
+  save();
+  const place = me.best == null ? null : board(D, 1e9).findIndex((x) => x.uid === u.id) + 1;
+  return { ok: true, time: r.time, dead: r.dead, mismatch, newBest, dayBest, best: me.best, place, echoes: r.releases, players: board(D, 1e9).length, ghost: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u.id)), board: board(D) };
+}
+
+function relayFor(D, uid) { // the player before you: the latest finished run by someone else
+  for (const id of D.recent) { const g = D.ghosts[id]; if (g && g.uid !== uid) return id; }
+  return null;
+}
+async function overview(u) {
+  const day = dayKey(); const D = dayDb(day); const course = await courseFor(day);
+  const me = u ? D.players[u.id] : null;
+  const y = db.days[prevDay(day)]; const yb = y ? board(y, 1)[0] : null;
+  const pays = Object.values(db.pay).filter((e) => e.status === 'ok').slice(-5).reverse().map((e) => ({ kind: e.kind, period: e.period, place: e.place, amount: e.amount, ...pubName(e.uid) }));
+  return {
+    day, coreV: CORE_V, course, best: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u?.id)),
+    me: u ? { id: u.id, ...pubName(u.id), best: me?.best ?? null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me?.best != null ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
+    board: board(D), month: monthBoard(monthOf(day)), players: board(D, 1e9).length,
+    prizes: { day: PRIZE.day(), month: PRIZE.month(), dayMin: PRIZE.dayMin(), monthMin: PRIZE.monthMin(), on: payoutEnabled() },
+    yesterday: yb ? { ...yb, uid: undefined } : null, paid: pays, nextCourse: Date.parse(day + 'T00:00:00Z') + 86400_000,
+  };
+}
+
+// ---------- prizes (same safety rules as the referral payouts) ----------
+let payBusy = false;
+function queuePrizes() {
+  const today = dayKey();
+  for (const [day, D] of Object.entries(db.days)) {
+    if (day >= today || day < PRIZE.start) continue;
+    const key = 'd:' + day; if (db.pay[key]) continue;
+    const b = board(D, 1e9);
+    if (b.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'day', period: day, status: 'too_few_players', players: b.length }; continue; }
+    db.pay[key] = { kind: 'day', period: day, place: 1, uid: b[0].uid, amount: PRIZE.day(), status: 'queued', time: b[0].time, players: b.length };
+  }
+  const month = monthOf(today);
+  const months = new Set(Object.keys(db.days).map(monthOf));
+  for (const m of months) {
+    if (m >= month || m < PRIZE.start.slice(0, 7)) continue;
+    const mb = monthBoard(m, 1e9);
+    PRIZE.month().forEach((amount, i) => {
+      const key = `m:${m}:${i + 1}`; if (db.pay[key]) return;
+      if (mb.length < PRIZE.monthMin()) { db.pay[key] = { kind: 'month', period: m, place: i + 1, status: 'too_few_players', players: mb.length }; return; }
+      if (!mb[i] || !amount) return;
+      db.pay[key] = { kind: 'month', period: m, place: i + 1, uid: mb[i].uid, amount, status: 'queued', points: mb[i].points, players: mb.length };
+    });
+  }
+}
+const TXT = {
+  en: { day: '🪝 <b>{a} $DOCKIE for the best dOckie Hook run of {p}!</b> It is already in your Core wallet.', month: '🪝 <b>{a} $DOCKIE for place #{n} in the dOckie Hook month {p}!</b> It is already in your Core wallet.' },
+  de: { day: '🪝 <b>{a} $DOCKIE für den besten dOckie-Hook-Lauf am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
+  ja: { day: '🪝 <b>{p}のdOckie Hookベストランで{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
+};
+async function payRound() {
+  if (payBusy) return; payBusy = true;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    queuePrizes();
+    const live = () => Object.values(db.pay).filter((x) => ['ok', 'sent', 'sending'].includes(x.status));
+    for (const e of Object.values(db.pay)) {
+      if (!e.uid || ['ok', 'blocked', 'too_few_players'].includes(e.status)) continue;
+      if (e.status === 'sent') { const r = await receipt(e.tx); if (r) { e.status = r.status === 'ok' ? 'ok' : 'failed'; e.block = r.block; } continue; }
+      if (e.status === 'sending' || e.status === 'failed') { e.hold = 'admin'; continue; } // never resend blindly
+      if (!payoutEnabled()) { e.status = 'ready'; continue; }
+      let c = null; try { c = await calloutRead.certified(e.uid); } catch { /* source down */ }
+      if (c === null) { e.status = 'waiting_verification'; continue; }
+      if (!c) { e.status = 'not_verified'; continue; }
+      if (e.review !== 'approved') { const flags = (await farmOf(e.uid)).flags || []; if (flags.length) { e.status = 'review'; e.flags = flags; continue; } }
+      if (live().reduce((s, x) => s + (x.amount || 0), 0) + e.amount > PRIZE.budget()) { e.status = 'budget'; continue; }
+      const bal = await balances(); if (bal.dockie < BigInt(e.amount) * 10n ** 18n || bal.xcb < 10n ** 16n) { e.status = 'wallet_low'; console.log('[hook] prize wallet too low'); break; }
+      e.status = 'sending'; e.sentAt = new Date().toISOString(); saveNow(); // written before sending: a crash leaves 'sending' → admin
+      try { e.tx = await sendDockie(e.uid, e.amount); e.status = 'sent'; saveNow(); }
+      catch (err) { e.status = err.unknown ? 'sending' : 'failed'; e.error = err.message; saveNow(); console.log('[hook] send failed', err.message); break; }
+      let r = null; for (let k = 0; k < 24 && !r; k++) { await wait(5000); r = await receipt(e.tx); }
+      if (r) { e.status = r.status === 'ok' ? 'ok' : 'failed'; e.block = r.block; }
+      if (e.status === 'ok') {
+        console.log(`[hook] ${e.amount} dOckie to ${e.uid.slice(0, 8)} for ${e.kind} ${e.period}`);
+        const L = calloutRead.tgLang(e.uid); const T = TXT[L] || TXT.en;
+        calloutRead.tgNotify(e.uid, 'payouts', T[e.kind].replace('{a}', e.amount.toLocaleString('en')).replace('{p}', tgEsc(e.period)).replace('{n}', e.place));
+      }
+    }
+    saveNow();
+  } finally { payBusy = false; }
+}
+setTimeout(() => payRound().catch((e) => console.log('[hook]', e.message)), 120_000).unref();
+setInterval(() => payRound().catch((e) => console.log('[hook]', e.message)), 10 * 60_000).unref();
+// build tomorrow's course shortly after midnight so the first player does not wait
+setInterval(() => courseFor(dayKey()).catch(() => {}), 5 * 60_000).unref();
+
+// ---------- http ----------
+const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
+function readJson(req, max = 96 * 1024) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const ch = [];
+    req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('too large')); req.destroy(); } else ch.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(ch).toString('utf8') || '{}')); } catch { resolve({}); } });
+    req.on('error', reject);
+  });
+}
+export async function handleHook(req, res, url) {
+  const p = url.pathname;
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST' }); res.end(); return true; }
+  try {
+    if (p === '/hook/api/state' && req.method === 'GET') { json(res, 200, await overview(authUser(req))); return true; }
+    if (p === '/hook/api/run' && req.method === 'POST') {
+      const u = authUser(req); if (!u) { json(res, 401, { error: 'Log in with CorePass to save your runs.' }); return true; }
+      const b = await readJson(req); const r = await submit(u, b); json(res, r.error ? 400 : 200, r); return true;
+    }
+    if (p === '/hook/api/ghost' && req.method === 'GET') { const D = dayDb(dayKey()); json(res, 200, ghostPub(D, url.searchParams.get('id')) || { error: 'not found' }); return true; }
+    if (p === '/hook/api/admin' && req.method === 'POST') {
+      const b = await readJson(req); if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
+      if (b.list) { json(res, 200, { pay: db.pay }); return true; }
+      const e = db.pay[b.key]; if (!e) { json(res, 404, { error: 'not found' }); return true; }
+      if (b.v === 'approve') { e.review = 'approved'; if (e.status === 'review') e.status = 'queued'; }
+      else if (b.v === 'block') e.status = 'blocked';
+      else if (b.v === 'resolved') { e.status = b.paid ? 'ok' : b.resend ? 'queued' : 'blocked'; delete e.hold; if (b.tx) e.tx = b.tx; } // only an explicit resend sends again
+      saveNow(); json(res, 200, { ok: true, entry: e }); return true;
+    }
+  } catch (e) { json(res, 500, { error: e.message }); return true; }
+  return false;
+}

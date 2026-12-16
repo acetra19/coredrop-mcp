@@ -1322,4 +1322,5 @@ export const calloutRead = {
   market: (id) => { const m = db.markets.find((x) => x.id === id); return m ? pub(m, null) : null; },
   tipOf: (marketId, id) => db.tips[marketId]?.[id] || null,
   monthNow: () => monthKey(new Date().toISOString()),
+  certified: (id) => certified(id), tgNotify: (uid, pref, html, buttons) => tgNotify(uid, pref, html, buttons), tgLang: (uid) => tgL(uid),
 };
