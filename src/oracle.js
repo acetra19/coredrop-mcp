@@ -33,6 +33,10 @@ const SEED = [
     detail: 'YES if a new public marketing campaign for Core that reaches beyond the crypto community (like the planned street campaigns) has visibly started by 31 January 2027, 23:59 CET. Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
   { id: 'coreport-live-2027-01', type: 'yesno', question: 'Will CorePort go live for everyone before 31 January 2027?',
     detail: 'YES if CorePort is publicly released and usable by anyone by 31 January 2027, 23:59 CET (a closed beta does not count). Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
+  { id: 'wallmoney-cards-2027-02', type: 'yesno', question: 'Will physical Wall Money cards be shipped by 28 February 2027?',
+    detail: 'YES if the first physical Wall Money cards have been sent out to customers by 28 February 2027, 23:59 CET (virtual cards and test cards for the team do not count). Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-02-21T22:59:00Z', resolvesAt: '2027-02-28T22:59:00Z', resolver: { kind: 'manual' } },
+  { id: 'callers-2026', type: 'number', unit: 'callers', question: 'How many callers will CalloutCore have by 31 December 2026?',
+    detail: 'Counts every player who has made at least one call on CalloutCore by 31 Dec 2026, 23:59 CET. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'callers_total' } },
   // fun questions (15.12., Flo): all settle automatically, on chain or from the game itself
   { id: 'fun-crowd-2026-12', type: 'number', unit: 'players', question: 'How many players will call this very question before Sunday 27 December, 23:59?',
     detail: 'Counts the players with a call on this question when it closes. Yes, your call counts too. Closest guess wins.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-27T22:59:00Z', resolver: { kind: 'crowd_count', guess: 12 } },
@@ -244,6 +248,7 @@ function categoryOf(m) {
 
 /** Current value and distance to the target, so a card reads like news (facts only, no crowd). */
 function liveNow(m) {
+  if (m.resolver?.kind === 'callers_total' && m.status === 'open') return { value: callersTotal(), unit: m.unit };
   const r = m.resolver || {}; const f = feedFor(r.kind || ''); if (!f || m.status !== 'open') return undefined;
   let v = latest(f); if (v === null) return undefined;
   if (isMcap(r.kind)) v = v * supply()[f];
@@ -724,6 +729,7 @@ const roundV = (v) => (v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6);
 /** Live value for a resolver (used for context, the bot and as a fallback). */
 async function measure(r) {
   try {
+    if (r.kind === 'callers_total') return callersTotal();
     if (r.kind === 'token_listed') return await tokenListed(r.address);
     if (r.kind === 'cmc_exchange') return await cmcExchange(r.match);
     if (r.kind === 'burn_delta') { const v = await live('burn'); return v === null ? null : v - (r.base || 0); }
@@ -743,7 +749,8 @@ async function firstBlockAt(ts) {
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if ((await blk(mid)) >= t) hi = mid; else lo = mid; }
   return hi;
 }
-const FUN = new Set(['crowd_count', 'digit_xcb', 'block_by', 'block_parity']);
+const callersTotal = () => new Set(Object.values(db.tips).flatMap((t) => Object.keys(t))).size;
+const FUN = new Set(['crowd_count', 'callers_total', 'digit_xcb', 'block_by', 'block_parity']);
 const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity']);
 async function settleMeasure(m) {
   const r = m.resolver || {}; const f = feedFor(r.kind || '');

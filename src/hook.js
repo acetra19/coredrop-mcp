@@ -82,12 +82,12 @@ const lastSubmit = new Map();
 async function submit(u, b) {
   const day = String(b.day || ''); const now = dayKey();
   if (day !== now && !(day === prevDay(now) && Date.now() - Date.parse(now + 'T00:00:00Z') < 10 * 60_000)) return { error: 'This course has ended. Reload for today\'s course.', reload: true };
-  if (Number(b.coreV) !== CORE_V) return { error: 'The game was updated. Reload the page.', reload: true };
   if (Date.now() - (lastSubmit.get(u.id) || 0) < 1500) return { error: 'Too fast.' };
   lastSubmit.set(u.id, Date.now());
   const D = dayDb(day); const me = (D.players[u.id] ||= { best: null, bestAt: null, runs: 0, fin: 0, rels: [] });
   if (me.runs >= 1500) return { error: 'Daily run limit reached.' };
   const course = await courseFor(day);
+  if (!(Number(b.coreV) >= (course.rules || 2) && Number(b.coreV) <= CORE_V)) return { error: 'The game was updated. Reload the page.', reload: true }; // older pages may finish the day on the rules they know
   const ghost = b.ghost ? D.ghosts[b.ghost] : null;
   if (b.ghost && !ghost) return { error: 'Ghost not found. Reload the page.', reload: true };
   const echoes = Array.isArray(b.echoes) ? b.echoes : [];

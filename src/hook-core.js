@@ -1,8 +1,13 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 2;
+export const CORE_V = 3;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
+
+// Rules 3 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
+// taps in a row overheat the hook: the first one is forgiven, every further one jams it for longer. A real swing cools it down.
+export const RULES_FROM = '2026-12-17';
+export const TAP = 0.2, LIFT_FULL = 0.45, jamFor = (heat) => Math.min(1.2, 0.3 + 0.3 * (heat - 1));
 
 export function rng(seed) {
   let a = 0; for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) | 0;
@@ -33,17 +38,18 @@ export function buildCourse(day, blocks) {
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, real: !!(blocks && blocks.length), anchors, ores, gas };
+  return { day, rules: day >= RULES_FROM ? 3 : 2, real: !!(blocks && blocks.length), anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
 
 /** One run. ghost: {p:[[x,y],...]} sampled every 2 frames (hookable as a short tow); echoes: [[x,y],...] from your last run. */
 export function createSim(course, { ghost = null, echoes = [] } = {}) {
+  const strict = course.rules >= 3;
   const anchors = course.anchors.map((a) => ({ ...a, broken: false }));
   const ores = course.ores.map((o) => ({ ...o, got: false }));
   const ech = echoes.map(([x, y]) => ({ x, y, used: false, type: 'echo' }));
-  const S = { P: { x: 120, y: 380, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, running: false, done: false, dead: false,
+  const S = { P: { x: 120, y: 380, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, heat: 0, jamT: 0, jamLen: 0, want: false, running: false, done: false, dead: false,
     rec: [], releases: [], inputs: [], anchors, ores, echoes: ech, gas: course.gas, ghost };
   const queue = [];
   let ev = [];
@@ -65,6 +71,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
   const pivot = () => (!S.hook ? null : S.hook.kind === 'g' ? gPos(S.frame) || S.hook.o : S.hook.o);
   function attach() {
     if (S.dead || S.done || S.hook) return;
+    if (S.t < S.jamT) { S.want = true; ev.push({ e: 'jammed' }); return; } // keep holding: it hooks on once the jam is over
     const c = target(); if (!c) return;
     S.hook = c; const p = pivot(); S.ropeL = Math.max(110, len(S.P.x - p.x, S.P.y - p.y)); S.hookT = 0;
     ev.push({ e: 'attach', kind: c.kind, type: c.o.type });
@@ -76,7 +83,13 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     if (S.hook.kind === 'e') S.hook.o.used = true;
     let boost = false;
     if (S.running && !S.dead && !S.done) {
-      if (S.P.vy < 0) { S.P.vy -= 260; S.P.vx += 60; boost = true; } // a well-timed release (on the upswing) gets a lift
+      // a well-timed release (on the upswing) gets a lift
+      const lift = !strict ? 1 : S.hookT < TAP ? 0 : Math.min(1, (S.hookT - TAP) / (LIFT_FULL - TAP));
+      if (S.P.vy < 0 && lift > 0) { S.P.vy -= 260 * lift; S.P.vx += 60 * lift; boost = lift > 0.4; }
+      if (strict && !why) {
+        if (S.hookT >= TAP) S.heat = 0;
+        else if (++S.heat > 1) { S.jamLen = jamFor(S.heat - 1); S.jamT = S.t + S.jamLen; ev.push({ e: 'jam', heat: S.heat, len: S.jamLen }); }
+      }
       if (S.P.y < 520) S.releases.push([Math.round(S.P.x), Math.round(S.P.y)]); // only high releases leave echo hooks
     }
     S.hook = null; ev.push({ e: 'release', boost, why: why || 'input' });
@@ -125,7 +138,8 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     /** One fixed step: applies queued inputs (recorded with this frame), then physics. Returns the events. */
     step() {
       ev = [];
-      while (queue.length) { const d = queue.shift(); if (S.done || S.dead) continue; S.inputs.push([S.frame, d]); if (d) attach(); else release(); }
+      while (queue.length) { const d = queue.shift(); if (S.done || S.dead) continue; S.inputs.push([S.frame, d]); if (d) attach(); else { S.want = false; release(); } }
+      if (S.want && S.t >= S.jamT) { S.want = false; attach(); }
       physics();
       return ev;
     },

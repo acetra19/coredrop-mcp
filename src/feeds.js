@@ -205,6 +205,7 @@ export async function botCall(m, measureNow) {
   const key = feedOf(k);
   if (k === 'token_listed') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already in the registry.' } : { value: 15, why: 'Not listed yet; registry additions are rare, so the bot starts low.' }; }
   if (k === 'crowd_count') return { value: r.guess || 10, why: 'A guess for launch week: a handful of early callers.' };
+  if (k === 'callers_total') { const now = await measureNow(r); return now === null ? null : { value: Math.round(now + 2 * days), why: `Now ${now} callers; the bot expects about 2 new ones a day.` }; }
   if (k === 'digit_xcb') return { value: 10, why: 'One digit out of ten: 10 %.' };
   if (k === 'block_parity') return { value: 50, why: 'Pure coin flip.' };
   if (k === 'block_by') {
