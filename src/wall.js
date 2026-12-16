@@ -12,7 +12,6 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import QRCode from 'qrcode';
 import { rpc, hexToBig, hexToNum, parseUnits, formatUnits, SEL, TOPIC_TRANSFER } from './core.js';
 import { newRequestId, callbackUrl, remember, lookup, isRequestId } from './callbacks.js';
-import { scanForMatch } from './tools.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.WALL_DATA || path.join(HERE, '..', 'data', 'wall.json');
@@ -29,7 +28,11 @@ const save = () => {
   fs.writeFileSync(DATA + '.tmp', JSON.stringify(posts, null, 1));
   fs.renameSync(DATA + '.tmp', DATA);
 };
-const drafts = new Map(); // requestId → {text, name, amount}
+// Drafts live on disk, so a post still appears after a server restart or when the page was closed before the burn confirmed.
+const DRAFTS = DATA.replace(/\.json$/, '') + '-drafts.json';
+const drafts = new Map(); // requestId → {text, name, amount, at, startBlock, data, txHash?}
+try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(DRAFTS, 'utf8')))) drafts.set(k, v); } catch { /* none yet */ }
+const saveDrafts = () => { try { fs.mkdirSync(path.dirname(DRAFTS), { recursive: true }); fs.writeFileSync(DRAFTS + '.tmp', JSON.stringify(Object.fromEntries(drafts))); fs.renameSync(DRAFTS + '.tmp', DRAFTS); } catch (e) { console.error('[wall] drafts save', e.message); } };
 const usedTx = new Set(posts.map((p) => p.tx));
 
 const clean = (s, max) => String(s || '').normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -78,7 +81,7 @@ async function draft(body) {
     + `&conn=${encodeURIComponent(callbackUrl(requestId))}&dl=${deadline}&type=callback`;
   const startBlock = hexToNum(await rpc('xcb_blockNumber'));
   remember(requestId, { expect: { to: DOCKIE, input: data, value: '0' }, recipient: BURN, amount: amount.toString(), asset: 'dOckie', startBlock, deadline });
-  drafts.set(requestId, { text, name, amount: amount.toString(), at: Date.now() });
+  drafts.set(requestId, { text, name, amount: amount.toString(), at: Date.now(), startBlock, data }); saveDrafts();
   const qr = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#020617', light: '#ffffff' } });
   return { requestId, corepass: uri, qr, amount: amount.toString() };
 }
@@ -87,30 +90,66 @@ async function status(id) {
   if (!isRequestId(id)) return { status: 'unknown' };
   const done = posts.find((p) => p.requestId === id);
   if (done) return { status: 'published', post: publicPost(done) };
-  const e = lookup(id); const d = drafts.get(id);
-  if (!e || !d) return { status: 'expired' };
-  if (!e.txHash) { try { const h = await scanForMatch(e); if (h) e.txHash = h; } catch { /* next poll */ } }
-  if (!e.txHash) return { status: 'waiting' };
-  if (usedTx.has(e.txHash)) return { status: 'expired' };
-  const [tx, rc] = await Promise.all([rpc('xcb_getTransactionByHash', [e.txHash]), rpc('xcb_getTransactionReceipt', [e.txHash])]);
-  if (!rc) return { status: 'pending' };
-  if (rc.status !== '0x1') return { status: 'failed' };
-  // Verify on chain: a dOckie Transfer of the drafted amount to the burn address in this tx.
-  const need = parseUnits(d.amount, 18);
-  const ok = (rc.logs || []).some((l) => String(l.address).toLowerCase() === DOCKIE && l.topics?.[0] === TOPIC_TRANSFER
-    && String(l.topics[2]).slice(-44).toLowerCase() === BURN && BigInt(String(l.data).slice(0, 66)) >= need);
-  if (!ok) return { status: 'failed' };
-  const blk = await rpc('xcb_getBlockByNumber', [tx.blockNumber, false]).catch(() => null);
-  const post = {
-    id: randomBytes(6).toString('hex'), requestId: id, text: d.text, name: d.name, amount: d.amount,
-    from: String(tx.from).toLowerCase(), tx: e.txHash, block: hexToNum(tx.blockNumber),
-    time: blk ? new Date(hexToNum(blk.timestamp) * 1000).toISOString() : new Date().toISOString(), hidden: false,
-  };
-  posts.unshift(post); usedTx.add(post.tx); drafts.delete(id); save(); burnCache.at = 0;
-  return { status: 'published', post: publicPost(post) };
+  return publish(id);
 }
 
-setInterval(() => { const t = Date.now(); for (const [k, v] of drafts) if (t - v.at > 60 * 60 * 1000) drafts.delete(k); }, 60_000).unref();
+const busy = new Set();
+// dOckie transfers to the burn address since the draft was made whose call data is exactly this draft's (same amount); first unclaimed wins
+async function findBurn(d) {
+  if (!d.data) return null;
+  const logs = await rpc('xcb_getLogs', [{ fromBlock: '0x' + Math.max(0, d.startBlock - 2).toString(16), toBlock: 'latest', address: DOCKIE, topics: [TOPIC_TRANSFER, null, '0x' + BURN.padStart(64, '0')] }]);
+  const taken = new Set([...usedTx, ...[...drafts.values()].map((x) => x.txHash).filter(Boolean)]);
+  for (const l of logs) {
+    if (taken.has(l.transactionHash)) continue;
+    const tx = await rpc('xcb_getTransactionByHash', [l.transactionHash]);
+    if (String(tx?.input || '').replace(/^0x/, '').toLowerCase() === d.data.toLowerCase()) return l.transactionHash;
+  }
+  return null;
+}
+async function publish(id) {
+  const d = drafts.get(id);
+  if (!d) return { status: 'expired' };
+  if (busy.has(id)) return { status: 'pending' };
+  busy.add(id);
+  try {
+    // the request may be gone from memory after a restart: rebuild it from the stored draft
+    let e = lookup(id);
+    if (!e && d.data) { remember(id, { expect: { to: DOCKIE, input: d.data, value: '0' }, recipient: BURN, amount: d.amount, asset: 'dOckie', startBlock: d.startBlock }); e = lookup(id); }
+    if (!e) return { status: 'expired' };
+    if (!e.txHash && d.txHash) e.txHash = d.txHash;
+    if (!e.txHash) { try { const h = await findBurn(d); if (h) e.txHash = h; } catch { /* next poll */ } }
+    if (!e.txHash) return { status: 'waiting' };
+    if (d.txHash !== e.txHash) { d.txHash = e.txHash; saveDrafts(); }
+    if (usedTx.has(e.txHash)) { drafts.delete(id); saveDrafts(); return { status: 'expired' }; }
+    const [tx, rc] = await Promise.all([rpc('xcb_getTransactionByHash', [e.txHash]), rpc('xcb_getTransactionReceipt', [e.txHash])]);
+    if (!rc) return { status: 'pending' };
+    if (rc.status !== '0x1') { drafts.delete(id); saveDrafts(); return { status: 'failed' }; }
+    // Verify on chain: a dOckie Transfer of the drafted amount to the burn address in this tx.
+    const need = parseUnits(d.amount, 18);
+    const ok = (rc.logs || []).some((l) => String(l.address).toLowerCase() === DOCKIE && l.topics?.[0] === TOPIC_TRANSFER
+      && String(l.topics[2]).slice(-44).toLowerCase() === BURN && BigInt(String(l.data).slice(0, 66)) >= need);
+    if (!ok) { drafts.delete(id); saveDrafts(); return { status: 'failed' }; }
+    const blk = await rpc('xcb_getBlockByNumber', [tx.blockNumber, false]).catch(() => null);
+    const post = {
+      id: randomBytes(6).toString('hex'), requestId: id, text: d.text, name: d.name, amount: d.amount,
+      from: String(tx.from).toLowerCase(), tx: e.txHash, block: hexToNum(tx.blockNumber),
+      time: blk ? new Date(hexToNum(blk.timestamp) * 1000).toISOString() : new Date().toISOString(), hidden: false,
+    };
+    posts.unshift(post); usedTx.add(post.tx); drafts.delete(id); save(); saveDrafts(); burnCache.at = 0;
+    console.log('[wall] published', post.id, 'block', post.block);
+    return { status: 'published', post: publicPost(post) };
+  } finally { busy.delete(id); }
+}
+
+// Server-side sweep: publish confirmed burns even if nobody keeps the page open; drop drafts after 6 h.
+setInterval(async () => {
+  const t = Date.now(); let gone = false;
+  for (const [k, v] of drafts) {
+    if (t - v.at > 6 * 3600_000) { drafts.delete(k); gone = true; continue; }
+    await publish(k).catch((e) => console.error('[wall] sweep', e.message));
+  }
+  if (gone) saveDrafts();
+}, 30_000).unref();
 
 function adminPage(token) {
   const rows = posts.map((p) => `<tr style="opacity:${p.hidden ? .45 : 1}"><td>${esc(p.time.slice(0, 16).replace('T', ' '))}</td><td>${esc(p.name || '–')}</td><td>${esc(p.text)}</td><td>${esc(p.amount)}</td>
