@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { buildCourse, replay, CORE_V } from './hook-core.js';
+import { buildCourse, replay, CORE_V, X_END } from './hook-core.js';
 import { authUser, farmOf } from './quest.js';
 import { adminOk } from './wall.js';
 import { rpc } from './core.js';
@@ -58,11 +58,17 @@ async function courseFor(day) {
 }
 
 // ---------- runs ----------
+// a finish always beats a crash; finishes by time, crashes by how far they got
+const key = (r) => (r.time != null ? [0, r.time] : [1, -(r.x || 0)]);
+const better = (a, b) => { if (!b) return true; const A = key(a), B = key(b); return A[0] < B[0] || (A[0] === B[0] && A[1] < B[1]); };
+const pct = (x) => Math.max(0, Math.min(99, Math.floor((100 * (x || 0)) / X_END)));
 const dayDb = (day) => (db.days[day] ||= { players: {}, ghosts: {}, best: null, recent: [] });
-const ghostPub = (D, id) => { const g = id && D.ghosts[id]; return g ? { id, ...pubName(g.uid), time: g.time, p: g.rec } : null; };
+const ghostPub = (D, id) => { const g = id && D.ghosts[id]; return g ? { id, ...pubName(g.uid), time: g.time, pct: g.time == null ? pct(g.x) : 100, p: g.rec } : null; };
 function board(D, limit = 20) {
-  return Object.entries(D.players).filter(([, p]) => p.best != null).sort((a, b) => a[1].best - b[1].best || a[1].bestAt.localeCompare(b[1].bestAt)).slice(0, limit)
-    .map(([uid, p], i) => ({ place: i + 1, uid, ...pubName(uid), time: p.best, runs: p.runs }));
+  const sc = (p) => ({ time: p.best, x: p.bestX });
+  return Object.entries(D.players).filter(([, p]) => p.best != null || p.bestX > 0)
+    .sort((a, b) => (better(sc(a[1]), sc(b[1])) ? -1 : better(sc(b[1]), sc(a[1])) ? 1 : String(a[1].bestAt).localeCompare(String(b[1].bestAt)))).slice(0, limit)
+    .map(([uid, p], i) => ({ place: i + 1, uid, ...pubName(uid), time: p.best, pct: p.best != null ? 100 : pct(p.bestX), runs: p.runs }));
 }
 function monthBoard(month, limit = 20) {
   const pts = {};
@@ -96,22 +102,21 @@ async function submit(u, b) {
   const mismatch = (claimed ?? null) !== (r.time ?? null);
   if (mismatch) console.log(`[hook] replay mismatch ${u.id.slice(0, 8)} claimed ${claimed} got ${r.time ?? 'dead@' + r.x} ua=${String(b.ua || '').slice(0, 60)}`);
   let newBest = false, dayBest = false;
-  if (r.done) {
-    me.fin++;
-    const id = crypto.randomBytes(5).toString('hex');
-    D.ghosts[id] = { uid: u.id, time: r.time, rec: r.rec, at: me.at };
-    D.recent.unshift(id);
-    if (me.best == null || r.time < me.best) { me.best = r.time; me.bestAt = me.at; me.bestId = id; newBest = true; }
-    const cur = D.best && D.ghosts[D.best];
-    if (!cur || r.time < cur.time) { D.best = id; dayBest = true; }
-    // keep: current best, everyone's best, the last 20 finished runs and any ghost a page may still be playing against (last 30 min)
-    const keep = new Set([D.best, ...D.recent.slice(0, 20), ...Object.values(D.players).map((p) => p.bestId)]);
-    D.recent = D.recent.slice(0, 20);
-    for (const [gid, g] of Object.entries(D.ghosts)) if (!keep.has(gid) && Date.now() - Date.parse(g.at) > 30 * 60_000) delete D.ghosts[gid];
-  }
+  if (r.done) me.fin++;
+  const run = { time: r.time, x: r.done ? X_END : r.x };
+  const id = crypto.randomBytes(5).toString('hex');
+  D.ghosts[id] = { uid: u.id, time: r.time, x: run.x, rec: r.rec, at: me.at };
+  D.recent.unshift(id);
+  if (better(run, { time: me.best, x: me.bestX || 0 }) && (r.done || r.x > (me.bestX || 0))) { me.best = r.time; me.bestX = run.x; me.bestAt = me.at; me.bestId = id; newBest = true; }
+  const cur = D.best && D.ghosts[D.best];
+  if (better(run, cur ? { time: cur.time, x: cur.x } : null) && run.x > 0) { D.best = id; dayBest = true; }
+  // keep: current best, everyone's best, the last 20 runs and any ghost a page may still be playing against (last 30 min)
+  const keep = new Set([D.best, ...D.recent.slice(0, 20), ...Object.values(D.players).map((p) => p.bestId)]);
+  D.recent = D.recent.slice(0, 20);
+  for (const [gid, g] of Object.entries(D.ghosts)) if (!keep.has(gid) && Date.now() - Date.parse(g.at) > 30 * 60_000) delete D.ghosts[gid];
   save();
-  const place = me.best == null ? null : board(D, 1e9).findIndex((x) => x.uid === u.id) + 1;
-  return { ok: true, time: r.time, dead: r.dead, mismatch, newBest, dayBest, best: me.best, place, echoes: r.releases, players: board(D, 1e9).length, ghost: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u.id)), board: board(D) };
+  const place = me.best == null && !(me.bestX > 0) ? null : board(D, 1e9).findIndex((x) => x.uid === u.id) + 1;
+  return { ok: true, time: r.time, dead: r.dead, pct: r.done ? 100 : pct(r.x), mismatch, newBest, dayBest, best: me.best, bestPct: me.best != null ? 100 : pct(me.bestX), place, echoes: r.releases, players: board(D, 1e9).length, ghost: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u.id)), board: board(D) };
 }
 
 function relayFor(D, uid) { // the player before you: the latest finished run by someone else
@@ -125,7 +130,7 @@ async function overview(u) {
   const pays = Object.values(db.pay).filter((e) => e.status === 'ok').slice(-5).reverse().map((e) => ({ kind: e.kind, period: e.period, place: e.place, amount: e.amount, ...pubName(e.uid) }));
   return {
     day, coreV: CORE_V, course, best: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u?.id)),
-    me: u ? { id: u.id, ...pubName(u.id), best: me?.best ?? null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me?.best != null ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
+    me: u ? { id: u.id, ...pubName(u.id), best: me?.best ?? null, bestPct: me?.best != null ? 100 : me?.bestX ? pct(me.bestX) : null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me && (me.best != null || me.bestX > 0) ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
     board: board(D), month: monthBoard(monthOf(day)), players: board(D, 1e9).length,
     prizes: { day: PRIZE.day(), month: PRIZE.month(), dayMin: PRIZE.dayMin(), monthMin: PRIZE.monthMin(), on: payoutEnabled() },
     yesterday: yb ? { ...yb, uid: undefined } : null, paid: pays, nextCourse: Date.parse(day + 'T00:00:00Z') + 86400_000,
@@ -140,8 +145,8 @@ function queuePrizes() {
     if (day >= today || day < PRIZE.start) continue;
     const key = 'd:' + day; if (db.pay[key]) continue;
     const b = board(D, 1e9);
-    if (b.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'day', period: day, status: 'too_few_players', players: b.length }; continue; }
-    db.pay[key] = { kind: 'day', period: day, place: 1, uid: b[0].uid, amount: PRIZE.day(), status: 'queued', time: b[0].time, players: b.length };
+    if (b.length < PRIZE.dayMin()) // players who got anywhere (finish or crash) count { db.pay[key] = { kind: 'day', period: day, status: 'too_few_players', players: b.length }; continue; }
+    db.pay[key] = { kind: 'day', period: day, place: 1, uid: b[0].uid, amount: PRIZE.day(), status: 'queued', time: b[0].time, pct: b[0].pct, players: b.length };
   }
   const month = monthOf(today);
   const months = new Set(Object.keys(db.days).map(monthOf));
