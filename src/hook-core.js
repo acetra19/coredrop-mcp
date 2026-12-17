@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 9;
+export const CORE_V = 10;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -19,6 +19,8 @@ export const refillAt = (rules) => (rules >= 7 ? REFILL7 : TAP);
 export const RULES8_FROM = '2026-12-18';
 // Rules 9 (also from 18 Dec 2026): five free taps.
 export const RULES9_FROM = '2026-12-18';
+// Rules 10 (also from 18 Dec 2026): a ghost tows you up to just behind and above it, and letting go of it always gives a small hop upwards.
+export const RULES10_FROM = '2026-12-18';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -54,7 +56,7 @@ export function buildCourse(day, blocks) {
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
+  return { day, rules: day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -103,6 +105,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       // a well-timed release (on the upswing) gets a lift
       const lift = !strict ? 1 : S.hookT < TAP ? 0 : Math.min(1, (S.hookT - TAP) / (LIFT_FULL - TAP));
       if (S.P.vy < 0 && lift > 0) { S.P.vy -= 260 * lift; S.P.vx += 60 * lift; boost = lift > 0.4; }
+      if (course.rules >= 10 && S.hook.kind === 'g') S.P.vy = Math.min(S.P.vy, -320); // hop up off the ghost
       if (strict && !why) {
         if (S.hookT >= refillAt(course.rules)) S.heat = 0;
         else if (course.rules >= 5 && S.hook.kind === 'g') { /* quick release from a ghost: not a tap */ }
@@ -132,6 +135,15 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       if (!p || (S.hook.kind === 'g' && (p.end || S.hookT > 1.2))) release('ghost');
       else {
         const strong = S.hook.kind === 'a' && S.hook.o.type === 'strong', weak = S.hook.kind === 'a' && S.hook.o.type === 'weak';
+        if (S.hook.kind === 'g' && course.rules >= 10) {
+          // tow: no sag, steer to a spot just behind and above the ghost while moving with it
+          const q = gPos(S.frame + 2), gvx = q ? (q.x - p.x) / (2 * DT) : 0, gvy = q ? (q.y - p.y) / (2 * DT) : 0;
+          P.vy -= G * DT;
+          const wx = gvx + (p.x - 50 - P.x) * 3, wy = gvy + (p.y - 60 - P.y) * 3, k = 7 * DT;
+          P.vx += (wx - P.vx) * k; P.vy += (wy - P.vy) * k;
+          P.x += P.vx * DT; P.y += P.vy * DT;
+          return post();
+        }
         if (weak && S.hookT > 0.5) { S.hook.o.broken = true; ev.push({ e: 'break', x: S.hook.o.x, y: S.hook.o.y }); release('break'); }
         else {
           const dx = P.x - p.x, dy = P.y - p.y, d = len(dx, dy) || 1, nx = dx / d, ny = dy / d;
