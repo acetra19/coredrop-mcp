@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 14;
+export const CORE_V = 15;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -29,6 +29,9 @@ export const RULES12_FROM = '2026-12-18';
 export const RULES13_FROM = '2026-12-18';
 // Rules 14 (from 18 Dec 2026, replaces 12): the gas lift was too strong; only a slight lift (600 instead of 300), the slowdown stays.
 export const RULES14_FROM = '2026-12-18';
+// Rules 15 (from 18 Dec 2026): near the floor the hook reaches further (up to +200 px) and may take an anchor you just passed;
+// the rope reels in while you fly towards the anchor, so a hook is never slack.
+export const RULES15_FROM = '2026-12-18';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -74,7 +77,7 @@ export function buildCourse(day, blocks) {
     }
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
+  return { day, rules: day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -98,7 +101,8 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     const P = S.P; let best = null, bs = -1e9;
     const consider = (o, kind, bonus) => {
       const dx = o.x - P.x, dy = o.y - P.y, d = len(dx, dy);
-      if (d > 520 || d < 40 || dx < -70 || dy > 60) return;
+      const low = course.rules >= 15 ? Math.min(200, Math.max(0, P.y - 600)) : 0; // rules 15: more reach near the floor
+      if (d > 520 + low || d < 40 || dx < -70 - low || dy > 60) return;
       const s = dx - Math.abs(d - 260) * 0.45 + bonus; if (s > bs) { bs = s; best = { o, kind }; }
     };
     for (const a of S.anchors) if (!a.broken && a.x > P.x - 300 && a.x < P.x + 500) consider(a, 'a', a.type === 'strong' ? 25 : 0);
@@ -171,6 +175,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
           let tx = -ny, ty = nx; if (tx < 0) { tx = -tx; ty = -ty; }
           const vt = P.vx * tx + P.vy * ty; if (vt > 0) { const pump = strong ? 620 : 380; P.vx += tx * pump * DT; P.vy += ty * pump * DT; }
           S.ropeL = Math.max(150, S.ropeL - (strong ? 420 : 300) * DT);
+          if (course.rules >= 15) { const e0 = len(P.x - p.x, P.y - p.y); if (e0 < S.ropeL) S.ropeL = Math.max(110, e0); } // rules 15: reel in, never slack
           const safe = FLOOR - 70 - p.y; if (S.ropeL > safe) S.ropeL = Math.max(safe, S.ropeL - 1100 * DT); // winch: a long rope never drags you into the floor
           P.x += P.vx * DT; P.y += P.vy * DT;
           const ex = P.x - p.x, ey = P.y - p.y, e = len(ex, ey) || 1;
