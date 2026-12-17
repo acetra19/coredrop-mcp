@@ -139,28 +139,30 @@ async function overview(u) {
 
 // ---------- prizes (same safety rules as the referral payouts) ----------
 let payBusy = false;
+const noPrize = (uid) => (process.env.HOOK_NO_PRIZE || '').toLowerCase().split(/[\s,]+/).includes(String(uid).toLowerCase()); // team accounts: ranked, but the prize goes to the next player
+const taken = (e) => e && !(e.uid && noPrize(e.uid) && !['ok', 'sent', 'sending', 'failed'].includes(e.status)); // an unpaid prize of a team account is passed on
 function queuePrizes() {
   const today = dayKey();
   for (const [day, D] of Object.entries(db.days)) {
     if (day >= today || day < PRIZE.start) continue;
-    const b = board(D, 1e9);
+    const all = board(D, 1e9), b = all.filter((x) => !noPrize(x.uid));
     PRIZE.day().forEach((amount, k) => {
-      const key = `d:${day}:${k + 1}`; if (db.pay[key]) return;
-      if (b.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'day', period: day, place: k + 1, status: 'too_few_players', players: b.length }; return; } // players who got anywhere (finish or crash) count
+      const key = `d:${day}:${k + 1}`; if (taken(db.pay[key])) return; delete db.pay[key];
+      if (all.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'day', period: day, place: k + 1, status: 'too_few_players', players: all.length }; return; } // players who got anywhere (finish or crash) count
       if (!b[k] || !amount) return;
-      db.pay[key] = { kind: 'day', period: day, place: k + 1, uid: b[k].uid, amount, status: 'queued', time: b[k].time, pct: b[k].pct, players: b.length };
+      db.pay[key] = { kind: 'day', period: day, place: k + 1, uid: b[k].uid, amount, status: 'queued', time: b[k].time, pct: b[k].pct, players: all.length };
     });
   }
   const month = monthOf(today);
   const months = new Set(Object.keys(db.days).map(monthOf));
   for (const m of months) {
     if (m >= month || m < PRIZE.start.slice(0, 7)) continue;
-    const mb = monthBoard(m, 1e9);
+    const mall = monthBoard(m, 1e9), mb = mall.filter((x) => !noPrize(x.uid));
     PRIZE.month().forEach((amount, i) => {
-      const key = `m:${m}:${i + 1}`; if (db.pay[key]) return;
-      if (mb.length < PRIZE.monthMin()) { db.pay[key] = { kind: 'month', period: m, place: i + 1, status: 'too_few_players', players: mb.length }; return; }
+      const key = `m:${m}:${i + 1}`; if (taken(db.pay[key])) return; delete db.pay[key];
+      if (mall.length < PRIZE.monthMin()) { db.pay[key] = { kind: 'month', period: m, place: i + 1, status: 'too_few_players', players: mall.length }; return; }
       if (!mb[i] || !amount) return;
-      db.pay[key] = { kind: 'month', period: m, place: i + 1, uid: mb[i].uid, amount, status: 'queued', points: mb[i].points, players: mb.length };
+      db.pay[key] = { kind: 'month', period: m, place: i + 1, uid: mb[i].uid, amount, status: 'queued', points: mb[i].points, players: mall.length };
     });
   }
 }
@@ -181,8 +183,9 @@ async function payRound() {
       if (e.status === 'sending' || e.status === 'failed') { e.hold = 'admin'; continue; } // never resend blindly
       if (!payoutEnabled()) { e.status = 'ready'; continue; }
       let c = null; try { c = await calloutRead.certified(e.uid); } catch { /* source down */ }
-      if (c === null) { e.status = 'waiting_verification'; continue; }
-      if (!c) { e.status = 'not_verified'; continue; }
+      const open = e.kind === 'day' && !process.env.COREPASS_API_KEY; // small day prizes go out without the ID check until the CorePass key exists (farm check below stays)
+      if (c === null && !open) { e.status = 'waiting_verification'; continue; }
+      if (!c && !open) { e.status = 'not_verified'; continue; }
       if (e.review !== 'approved') { const flags = (await farmOf(e.uid)).flags || []; if (flags.length) { e.status = 'review'; e.flags = flags; continue; } }
       if (live().reduce((s, x) => s + (x.amount || 0), 0) + e.amount > PRIZE.budget()) { e.status = 'budget'; continue; }
       const bal = await balances(); if (bal.dockie < BigInt(e.amount) * 10n ** 18n || bal.xcb < 10n ** 16n) { e.status = 'wallet_low'; console.log('[hook] prize wallet too low'); break; }
