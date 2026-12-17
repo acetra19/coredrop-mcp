@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 10;
+export const CORE_V = 11;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -21,6 +21,8 @@ export const RULES8_FROM = '2026-12-18';
 export const RULES9_FROM = '2026-12-18';
 // Rules 10 (also from 18 Dec 2026): a ghost tows you up to just behind and above it, and letting go of it always gives a small hop upwards.
 export const RULES10_FROM = '2026-12-18';
+// Rules 11 (from 19 Dec 2026): going high pays. Big gems above the anchors take 0.6 s off, tailwind rings higher up push you forward.
+export const RULES11_FROM = '2026-12-19', HI_ORE = 0.6;
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -55,8 +57,18 @@ export function buildCourse(day, blocks) {
     if (R() < 0.5) ores.push({ x: Math.round(x + 90 + R() * 80), y: Math.round(y + 120 + R() * 160) });
     x += 230 + R() * 140; i++;
   }
+  // rules 11: bonuses above the anchors, from their own generator so the rest of the course stays the same
+  const rings = [];
+  if (day >= RULES11_FROM) {
+    const U = rng('hook-high-' + day);
+    for (let k = 2; k < anchors.length - 1; k++) {
+      const a = anchors[k], b = anchors[k + 1], top = Math.min(a.y, b.y);
+      if (U() < 0.45) ores.push({ x: Math.round((a.x + b.x) / 2 + (U() - 0.5) * 60), y: Math.round(top - 150 - U() * 170), kind: 'hi' });
+      if (U() < 0.14) rings.push({ x: Math.round(a.x + 40 + U() * 120), y: Math.round(top - 280 - U() * 150) });
+    }
+  }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
+  return { day, rules: day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -66,10 +78,11 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
   const strict = course.rules >= 3;
   const anchors = course.anchors.map((a) => ({ ...a, broken: false }));
   const ores = course.ores.map((o) => ({ ...o, got: false }));
+  const rings = (course.rings || []).map((r) => ({ ...r, got: false }));
   const ech = echoes.map(([x, y]) => ({ x, y, used: false, type: 'echo' }));
   const st = course.start || { x: 120, y: 380, vx: 520, vy: -120 };
   const S = { P: { x: st.x, y: st.y, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, heat: 0, jamT: 0, jamLen: 0, want: false, running: false, done: false, dead: false,
-    rec: [], releases: [], inputs: [], anchors, ores, echoes: ech, gas: course.gas, ghost };
+    rec: [], releases: [], inputs: [], anchors, ores, rings, echoes: ech, gas: course.gas, ghost };
   const queue = [];
   let ev = [];
 
@@ -118,7 +131,8 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
   function post() {
     const P = S.P;
     if (S.frame % 2 === 0) S.rec.push([Math.round(P.x * 10) / 10, Math.round(P.y * 10) / 10]);
-    for (const o of S.ores) if (!o.got && Math.abs(o.x - P.x) < 30 && Math.abs(o.y - P.y) < 30) { o.got = true; S.t = Math.max(0, S.t - 0.25); ev.push({ e: 'ore', x: o.x, y: o.y }); }
+    for (const o of S.ores) if (!o.got && Math.abs(o.x - P.x) < (o.kind ? 36 : 30) && Math.abs(o.y - P.y) < (o.kind ? 36 : 30)) { o.got = true; S.t = Math.max(0, S.t - (o.kind === 'hi' ? HI_ORE : 0.25)); ev.push({ e: 'ore', x: o.x, y: o.y, kind: o.kind || null }); }
+    for (const r of S.rings) if (!r.got && Math.abs(r.x - P.x) < 48 && Math.abs(r.y - P.y) < 48) { r.got = true; P.vx = Math.min(1600, P.vx + 380); P.vy = Math.min(P.vy, 0) - 120; ev.push({ e: 'ring', x: r.x, y: r.y }); }
     if (P.y > FLOOR) { S.dead = true; release('crash'); ev.push({ e: 'crash' }); }
     else if (P.x >= X_END) { S.done = true; release('finish'); ev.push({ e: 'finish', time: Math.round(S.t * 100) / 100 }); }
     else if (S.frame >= MAX_FRAMES) { S.dead = true; release('timeout'); ev.push({ e: 'crash', timeout: true }); }
