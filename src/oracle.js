@@ -33,6 +33,9 @@ const SEED = [
   // Core ecosystem (16.12., Flo, after the CoDeTech "Release First, Then Make Noise" short): no feed can tell, resolved by hand
   { id: 'core-campaign-2027-01', type: 'yesno', question: "Will Core's big marketing campaign start before 31 January 2027?",
     detail: 'YES if a new public marketing campaign for Core that reaches beyond the crypto community (like the planned street campaigns) has visibly started by 31 January 2027, 23:59 CET. Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
+  // 17.12. (Flo): short-term sister question after the CorePort teaser (17.12.)
+  { id: 'coreport-live-2026-12', type: 'yesno', question: 'Will CorePort go live for everyone before the end of 2026?',
+    detail: 'YES if CorePort is publicly released and usable by anyone by 31 December 2026, 23:59 CET (a closed beta or a teaser does not count). Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2026-12-29T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'manual' } },
   { id: 'coreport-live-2027-01', type: 'yesno', question: 'Will CorePort go live for everyone before 31 January 2027?',
     detail: 'YES if CorePort is publicly released and usable by anyone by 31 January 2027, 23:59 CET (a closed beta does not count). Resolved by hand by the CalloutCore team, based on official Core channels.', closesAt: '2027-01-24T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual' } },
   { id: 'wallmoney-cards-2027-02', type: 'yesno', question: 'Will physical Wall Money cards be shipped by 28 February 2027?',
