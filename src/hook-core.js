@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 8;
+export const CORE_V = 9;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -17,7 +17,9 @@ export const TAP = 0.2, LIFT_FULL = 0.45, FREE_TAPS = 3, jamFor = (over) => Math
 export const refillAt = (rules) => (rules >= 7 ? REFILL7 : TAP);
 // Rules 8 (also from 18 Dec 2026): four free taps instead of three.
 export const RULES8_FROM = '2026-12-18';
-export const freeTaps = (rules) => (rules >= 8 ? 4 : FREE_TAPS);
+// Rules 9 (also from 18 Dec 2026): five free taps.
+export const RULES9_FROM = '2026-12-18';
+export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
   let a = 0; for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) | 0;
@@ -52,7 +54,7 @@ export function buildCourse(day, blocks) {
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
+  return { day, rules: day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
