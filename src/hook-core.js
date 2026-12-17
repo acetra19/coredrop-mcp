@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 5;
+export const CORE_V = 6;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -9,6 +9,8 @@ export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 12
 export const RULES_FROM = '2026-12-17';
 // Rules 5 (from 18 Dec 2026): letting go of a ghost quickly is never a tap, so it does not use up a hook.
 export const RULES5_FROM = '2026-12-18';
+// Rules 6 (also from 18 Dec 2026): the start differs every day (your start height, the first anchor and the first push).
+export const RULES6_FROM = '2026-12-18';
 export const TAP = 0.2, LIFT_FULL = 0.45, FREE_TAPS = 3, jamFor = (over) => Math.min(0.9, 0.25 * over);
 
 export function rng(seed) {
@@ -20,7 +22,11 @@ export function rng(seed) {
 export function buildCourse(day, blocks) {
   const R = rng('hook-' + day);
   const anchors = [], ores = [], gas = [];
-  let x = 360, i = 0, blk = 20100000;
+  // own generator for the start, so the rest of the course draws the same numbers as before
+  const Q = rng('hook-start-' + day), varied = day >= RULES6_FROM;
+  const start = varied ? { x: 120, y: Math.round(300 + Q() * 140), vx: Math.round(460 + Q() * 120), vy: -Math.round(40 + Q() * 160) } : { x: 120, y: 380, vx: 520, vy: -120 };
+  const firstY = varied ? Math.round(190 + Q() * 110) : 250;
+  let x = varied ? 330 + Math.round(Q() * 110) : 360, i = 0, blk = 20100000;
   // with real blocks: the busiest ~12 % pull hard, and about every fifth block is one of the emptiest and breaks
   // (Core has many empty blocks, so not every empty block can break)
   let lo = 2, hi = 60, pWeak = 1;
@@ -34,13 +40,13 @@ export function buildCourse(day, blocks) {
     else { tx = Math.floor(R() < 0.18 ? R() * 3 : R() < 0.2 ? 60 + R() * 80 : 6 + R() * 40); b = blk += 7 + Math.floor(R() * 9); }
     const coin = R();
     const type = anchors.length < 2 ? 'normal' : tx <= lo && coin < pWeak ? 'weak' : tx >= hi ? 'strong' : 'normal';
-    const y = anchors.length === 0 ? 250 : Math.round(180 + R() * 280 - (R() < 0.25 ? 110 : 0));
+    const y = anchors.length === 0 ? firstY : Math.round(180 + R() * 280 - (R() < 0.25 ? 110 : 0));
     anchors.push({ x: Math.round(x), y, type, tx, blk: b });
     if (R() < 0.5) ores.push({ x: Math.round(x + 90 + R() * 80), y: Math.round(y + 120 + R() * 160) });
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), anchors, ores, gas };
+  return { day, rules: day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -51,7 +57,8 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
   const anchors = course.anchors.map((a) => ({ ...a, broken: false }));
   const ores = course.ores.map((o) => ({ ...o, got: false }));
   const ech = echoes.map(([x, y]) => ({ x, y, used: false, type: 'echo' }));
-  const S = { P: { x: 120, y: 380, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, heat: 0, jamT: 0, jamLen: 0, want: false, running: false, done: false, dead: false,
+  const st = course.start || { x: 120, y: 380, vx: 520, vy: -120 };
+  const S = { P: { x: st.x, y: st.y, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, heat: 0, jamT: 0, jamLen: 0, want: false, running: false, done: false, dead: false,
     rec: [], releases: [], inputs: [], anchors, ores, echoes: ech, gas: course.gas, ghost };
   const queue = [];
   let ev = [];
@@ -77,7 +84,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     const c = target(); if (!c) return;
     S.hook = c; const p = pivot(); S.ropeL = Math.max(110, len(S.P.x - p.x, S.P.y - p.y)); S.hookT = 0;
     ev.push({ e: 'attach', kind: c.kind, type: c.o.type });
-    if (!S.running) { S.running = true; S.P.vx = 520; S.P.vy = -120; ev.push({ e: 'start' }); }
+    if (!S.running) { S.running = true; S.P.vx = st.vx; S.P.vy = st.vy; ev.push({ e: 'start' }); }
   }
   function release(why) {
     if (!S.hook) return;
