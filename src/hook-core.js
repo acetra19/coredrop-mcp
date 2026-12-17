@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 11;
+export const CORE_V = 12;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -23,6 +23,8 @@ export const RULES9_FROM = '2026-12-18';
 export const RULES10_FROM = '2026-12-18';
 // Rules 11 (from 19 Dec 2026): going high pays. Big gems above the anchors take 0.6 s off, tailwind rings higher up push you forward.
 export const RULES11_FROM = '2026-12-19', HI_ORE = 0.6;
+// Rules 12 (also from 19 Dec 2026): the green gas lifts you gently up (2300 instead of 300, a bit more than gravity), the slowdown stays.
+export const RULES12_FROM = '2026-12-19';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -68,7 +70,7 @@ export function buildCourse(day, blocks) {
     }
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
+  return { day, rules: day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -142,7 +144,8 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     if (!S.running || S.done || S.dead) return;
     S.t += DT; S.frame++;
     P.vy += G * DT;
-    for (const z of S.gas) if (P.x > z.x && P.x < z.x + z.w) { P.vx -= 900 * DT; P.vy -= 300 * DT; }
+    const gasUp = course.rules >= 12 ? 2300 : 300;
+    for (const z of S.gas) if (P.x > z.x && P.x < z.x + z.w) { P.vx -= 900 * DT; P.vy -= gasUp * DT; }
     if (S.hook) {
       S.hookT += DT;
       const p = pivot();
