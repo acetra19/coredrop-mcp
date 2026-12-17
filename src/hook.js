@@ -32,7 +32,7 @@ const early = () => { const m = /^(\d{4}-\d{2}-\d{2})@(.+)$/.exec(process.env.HO
 const dayKey = (d = new Date()) => { const t = new Date(d), k = t.toISOString().slice(0, 10), E = early(); return E && k < E.day && t.getTime() >= E.at ? E.day : k; }; // a new course every day at 00:00 UTC
 const roundStart = (day) => { const E = early(); return E && E.day === day ? E.at : Date.parse(day + 'T00:00:00Z'); };
 const monthOf = (day) => day.slice(0, 7);
-const prevDay = (day) => dayKey(new Date(Date.parse(day + 'T00:00:00Z') - 86400_000));
+const prevDay = (day) => new Date(Date.parse(day + 'T00:00:00Z') - 86400_000).toISOString().slice(0, 10); // calendar day before (an early round still follows its calendar day)
 const P = (id) => calloutRead.profileOf(id);
 const pubName = (id) => { const p = P(id); return { name: p.name, avatar: p.avatar, color: p.color, img: p.img }; };
 
@@ -42,7 +42,7 @@ async function realBlocks(day) {
   // blocks of the previous UTC day, 72 of them spread over the day
   const head = Number(BigInt(await rpc('xcb_blockNumber', [])));
   const at = async (n) => { const b = await rpc('xcb_getBlockByNumber', ['0x' + n.toString(16), false]); return b ? { n, ts: Number(BigInt(b.timestamp)), tx: (b.transactions || []).length } : null; };
-  const target = Date.parse(prevDay(day) + 'T00:00:00Z') / 1000;
+  const target = Math.min(Date.parse(prevDay(day) + 'T00:00:00Z') / 1000, Math.floor(Date.now() / 1000) - 86400); // an early round: the last 24 h
   let lo = Math.max(1, head - 2_000_000), hi = head;
   while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); const b = await at(mid); if (!b) { hi = mid; continue; } if (b.ts < target) lo = mid; else hi = mid; }
   const end = await (async () => { let l = hi, h = head; const t2 = target + 86400; while (h - l > 1) { const m = Math.floor((l + h) / 2); const b = await at(m); if (b && b.ts < t2) l = m; else h = m; } return l; })();

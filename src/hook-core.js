@@ -21,12 +21,12 @@ export const RULES8_FROM = '2026-12-18';
 export const RULES9_FROM = '2026-12-18';
 // Rules 10 (also from 18 Dec 2026): a ghost tows you up to just behind and above it, and letting go of it always gives a small hop upwards.
 export const RULES10_FROM = '2026-12-18';
-// Rules 11 (from 19 Dec 2026): going high pays. Big gems above the anchors take 0.6 s off, tailwind rings higher up push you forward.
-export const RULES11_FROM = '2026-12-19', HI_ORE = 0.6;
-// Rules 12 (also from 19 Dec 2026): the green gas lifts you gently up (2300 instead of 300, a bit more than gravity), the slowdown stays.
-export const RULES12_FROM = '2026-12-19';
-// Rules 13 (also from 19 Dec 2026): pressing with nothing in reach is remembered: keep holding and the hook catches the first anchor that comes into reach.
-export const RULES13_FROM = '2026-12-19';
+// Rules 11 (from 18 Dec 2026): going high pays. Big gems above the anchors take 0.6 s off, tailwind rings higher up push you forward.
+export const RULES11_FROM = '2026-12-18', HI_ORE = 0.6;
+// Rules 12 (also from 18 Dec 2026): the green gas lifts you gently up (2300 instead of 300, a bit more than gravity), the slowdown stays.
+export const RULES12_FROM = '2026-12-18';
+// Rules 13 (also from 18 Dec 2026): pressing with nothing in reach is remembered: keep holding and the hook catches the first anchor that comes into reach.
+export const RULES13_FROM = '2026-12-18';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
