@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 13;
+export const CORE_V = 14;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -27,6 +27,8 @@ export const RULES11_FROM = '2026-12-18', HI_ORE = 0.6;
 export const RULES12_FROM = '2026-12-18';
 // Rules 13 (also from 18 Dec 2026): pressing with nothing in reach is remembered: keep holding and the hook catches the first anchor that comes into reach.
 export const RULES13_FROM = '2026-12-18';
+// Rules 14 (from 18 Dec 2026, replaces 12): the gas lift was too strong; only a slight lift (600 instead of 300), the slowdown stays.
+export const RULES14_FROM = '2026-12-18';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -72,7 +74,7 @@ export function buildCourse(day, blocks) {
     }
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
+  return { day, rules: day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -146,7 +148,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     if (!S.running || S.done || S.dead) return;
     S.t += DT; S.frame++;
     P.vy += G * DT;
-    const gasUp = course.rules >= 12 ? 2300 : 300;
+    const gasUp = course.rules >= 14 ? 600 : course.rules >= 12 ? 2300 : 300;
     for (const z of S.gas) if (P.x > z.x && P.x < z.x + z.w) { P.vx -= 900 * DT; P.vy -= gasUp * DT; }
     if (S.hook) {
       S.hookT += DT;
