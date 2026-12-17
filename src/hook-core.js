@@ -1,12 +1,14 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 4;
+export const CORE_V = 5;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
 // taps in a row overheat the hook: three are free, every further one jams it a bit longer (0.25 s up to 0.9 s). A real swing cools it down.
 export const RULES_FROM = '2026-12-17';
+// Rules 5 (from 18 Dec 2026): letting go of a ghost quickly is never a tap, so it does not use up a hook.
+export const RULES5_FROM = '2026-12-18';
 export const TAP = 0.2, LIFT_FULL = 0.45, FREE_TAPS = 3, jamFor = (over) => Math.min(0.9, 0.25 * over);
 
 export function rng(seed) {
@@ -38,7 +40,7 @@ export function buildCourse(day, blocks) {
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), anchors, ores, gas };
+  return { day, rules: day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -88,6 +90,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       if (S.P.vy < 0 && lift > 0) { S.P.vy -= 260 * lift; S.P.vx += 60 * lift; boost = lift > 0.4; }
       if (strict && !why) {
         if (S.hookT >= TAP) S.heat = 0;
+        else if (course.rules >= 5 && S.hook.kind === 'g') { /* quick release from a ghost: not a tap */ }
         else if (++S.heat > FREE_TAPS) { S.jamLen = jamFor(S.heat - FREE_TAPS); S.jamT = S.t + S.jamLen; ev.push({ e: 'jam', heat: S.heat, len: S.jamLen }); }
       }
       if (S.P.y < 520) S.releases.push([Math.round(S.P.x), Math.round(S.P.y)]); // only high releases leave echo hooks
