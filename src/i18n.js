@@ -44,6 +44,9 @@ const PFX = { Daily: ['Täglich', '毎日'], Weekly: ['Wöchentlich', '毎週'],
 const Q = [
   [/^Will Derek be mentioned in the next Core Chronicles\?$/, (m, d, lang) => (lang === 'de' ? 'Wird Derek in den nächsten Core Chronicles erwähnt?' : '次のCore ChroniclesでDerekの名前は出る？')],
   ...FUN_Q,
+  [/^will 1 (XCB|CTN) be above (\$[\d.,]+)( \(today's price\))? (on|at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
+    ? `Liegt 1 ${m[1]} ${deAt(m[4], d(5))} über ${m[2]}${m[3] ? ' (heutiger Kurs)' : ''}?`
+    : `${d(5).ja}に1 ${m[1]}は${m[2]}${m[3] ? '(現在値)' : ''}を上回る？`, 5],
   [/^will 1 (XCB|CTN) cost at least (\$[\d.,]+)( \(today's price\))? (on|at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Kostet 1 ${m[1]} ${deAt(m[4], d(5))} mindestens ${m[2]}${m[3] ? ' (heutiger Kurs)' : ''}?`
     : `${d(5).ja}に1 ${m[1]}は${m[2]}${m[3] ? '(現在値)' : ''}以上？`, 5],
