@@ -27,7 +27,10 @@ export const PRIZE = {
 };
 const PTS = (place) => (place === 1 ? 10 : place === 2 ? 7 : place === 3 ? 5 : place <= 10 ? 3 : 1); // month points per day placement
 
-const dayKey = (d = new Date()) => d.toISOString().slice(0, 10); // a new course every day at 00:00 UTC
+// HOOK_EARLY=<day>@<ISO time>: start <day>'s course early at that time (the day before ends then); it still ends at the normal 00:00 UTC after <day>
+const early = () => { const m = /^(\d{4}-\d{2}-\d{2})@(.+)$/.exec(process.env.HOOK_EARLY || ''); return m && Date.parse(m[2]) ? { day: m[1], at: Date.parse(m[2]) } : null; }; // read on use: .env is loaded after this module
+const dayKey = (d = new Date()) => { const t = new Date(d), k = t.toISOString().slice(0, 10), E = early(); return E && k < E.day && t.getTime() >= E.at ? E.day : k; }; // a new course every day at 00:00 UTC
+const roundStart = (day) => { const E = early(); return E && E.day === day ? E.at : Date.parse(day + 'T00:00:00Z'); };
 const monthOf = (day) => day.slice(0, 7);
 const prevDay = (day) => dayKey(new Date(Date.parse(day + 'T00:00:00Z') - 86400_000));
 const P = (id) => calloutRead.profileOf(id);
@@ -84,7 +87,7 @@ setHookStats((day) => { const D = db.days[day]; return D ? { best: board(D, 1)[0
 const lastSubmit = new Map();
 async function submit(u, b) {
   const day = String(b.day || ''); const now = dayKey();
-  if (day !== now && !(day === prevDay(now) && Date.now() - Date.parse(now + 'T00:00:00Z') < 10 * 60_000)) return { error: 'This course has ended. Reload for today\'s course.', reload: true };
+  if (day !== now && !(day === prevDay(now) && Date.now() - roundStart(now) < 10 * 60_000)) return { error: 'This course has ended. Reload for today\'s course.', reload: true };
   if (Date.now() - (lastSubmit.get(u.id) || 0) < 1500) return { error: 'Too fast.' };
   lastSubmit.set(u.id, Date.now());
   const D = dayDb(day); const me = (D.players[u.id] ||= { best: null, bestAt: null, runs: 0, fin: 0, rels: [] });
