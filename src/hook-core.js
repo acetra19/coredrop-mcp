@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 6;
+export const CORE_V = 7;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -11,7 +11,10 @@ export const RULES_FROM = '2026-12-17';
 export const RULES5_FROM = '2026-12-18';
 // Rules 6 (also from 18 Dec 2026): the start differs every day (your start height, the first anchor and the first push).
 export const RULES6_FROM = '2026-12-18';
+// Rules 7 (also from 18 Dec 2026): the taps refill a little sooner, after 0.16 s on the rope instead of 0.2 s (the boost is unchanged).
+export const RULES7_FROM = '2026-12-18', REFILL7 = 0.16;
 export const TAP = 0.2, LIFT_FULL = 0.45, FREE_TAPS = 3, jamFor = (over) => Math.min(0.9, 0.25 * over);
+export const refillAt = (rules) => (rules >= 7 ? REFILL7 : TAP);
 
 export function rng(seed) {
   let a = 0; for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) | 0;
@@ -46,7 +49,7 @@ export function buildCourse(day, blocks) {
     x += 230 + R() * 140; i++;
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
+  return { day, rules: day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -96,7 +99,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       const lift = !strict ? 1 : S.hookT < TAP ? 0 : Math.min(1, (S.hookT - TAP) / (LIFT_FULL - TAP));
       if (S.P.vy < 0 && lift > 0) { S.P.vy -= 260 * lift; S.P.vx += 60 * lift; boost = lift > 0.4; }
       if (strict && !why) {
-        if (S.hookT >= TAP) S.heat = 0;
+        if (S.hookT >= refillAt(course.rules)) S.heat = 0;
         else if (course.rules >= 5 && S.hook.kind === 'g') { /* quick release from a ghost: not a tap */ }
         else if (++S.heat > FREE_TAPS) { S.jamLen = jamFor(S.heat - FREE_TAPS); S.jamT = S.t + S.jamLen; ev.push({ e: 'jam', heat: S.heat, len: S.jamLen }); }
       }
