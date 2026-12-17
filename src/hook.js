@@ -8,6 +8,7 @@ import { authUser, farmOf } from './quest.js';
 import { adminOk } from './wall.js';
 import { rpc } from './core.js';
 import { calloutRead } from './oracle.js';
+import { setHookStats } from './fun.js';
 import { sendDockie, receipt, balances, payoutEnabled } from './payout.js';
 import { tgEsc } from './telegram.js';
 
@@ -78,6 +79,8 @@ function monthBoard(month, limit = 20) {
   }
   return Object.entries(pts).sort((a, b) => b[1].points - a[1].points || b[1].wins - a[1].wins).slice(0, limit).map(([uid, e], i) => ({ place: i + 1, uid, ...pubName(uid), ...e }));
 }
+/** Best time of a day, for the CalloutCore Christmas question. */
+setHookStats((day) => { const D = db.days[day]; return D ? { best: board(D, 1)[0]?.time ?? null } : null; });
 const lastSubmit = new Map();
 async function submit(u, b) {
   const day = String(b.day || ''); const now = dayKey();

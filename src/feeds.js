@@ -1,6 +1,7 @@
 // Live data for CalloutCore: prices from Ping (the exchange where XCB and CTN actually trade; CoinGecko's XCB price
 // has been frozen since Feb 2026), dOckie numbers straight from the chain, and a sampled history of all of them.
 // Questions settle on the MEDIAN of the samples in the last hour, so one swap or one odd trade cannot decide them.
+import { isFun, funBot } from './fun.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,7 +176,7 @@ export function history(key, days = 30, max = 120) {
 const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
 const Phi = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
 /** Daily volatility (std of daily log returns) over the last 30 days, clamped to a sane range. */
-function dailyVol(key) {
+export function dailyVol(key) {
   const a = st.s[key] || []; const byDay = new Map();
   for (const [t, v] of a) if (t >= Date.now() - 30 * 86400_000 && v > 0) byDay.set(Math.floor(t / 86400_000), v);
   const v = [...byDay.values()]; const r = []; for (let i = 1; i < v.length; i++) r.push(Math.log(v[i] / v[i - 1]));
@@ -201,6 +202,7 @@ export const isMcap = (kind) => kind.includes('_mcap');
 /** The bot's call for a question: { value, why } (value = % yes, or a number). */
 export async function botCall(m, measureNow) {
   const r = m.resolver || {}; const k = r.kind || '';
+  if (isFun(k)) return funBot(m);
   const days = Math.max(0.05, (Date.parse(m.resolvesAt) - Date.now()) / 86400_000);
   const key = feedOf(k);
   if (k === 'token_listed') { const now = await measureNow(r); return now === 1 ? { value: 95, why: 'It is already in the registry.' } : { value: 15, why: 'Not listed yet; registry additions are rare, so the bot starts low.' }; }

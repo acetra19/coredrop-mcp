@@ -1,6 +1,7 @@
 // German and Japanese for the generated CalloutCore texts (questions, details, bot reasons).
 // Rule based on purpose: the texts come from a fixed set of templates, so fixed patterns translate them exactly,
 // for free and also for questions that already exist. Anything a rule does not know stays English.
+import { FUN_Q, FUN_S } from './fun.js';
 export const LANGS = ['en', 'de', 'ja'];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -41,6 +42,8 @@ const PFX = { Daily: ['Täglich', '毎日'], Weekly: ['Wöchentlich', '毎週'],
 
 // Each rule: [regex on the English question without prefix, (match, L) => text] where L(i) gives the translated date of group i.
 const Q = [
+  [/^Will Derek be mentioned in the next Core Chronicles\?$/, (m, d, lang) => (lang === 'de' ? 'Wird Derek in den nächsten Core Chronicles erwähnt?' : '次のCore ChroniclesでDerekの名前は出る？')],
+  ...FUN_Q,
   [/^will 1 (XCB|CTN) cost at least (\$[\d.,]+)( \(today's price\))? (on|at|by) (.+)\?$/i, (m, d, lang) => lang === 'de'
     ? `Kostet 1 ${m[1]} ${deAt(m[4], d(5))} mindestens ${m[2]}${m[3] ? ' (heutiger Kurs)' : ''}?`
     : `${d(5).ja}に1 ${m[1]}は${m[2]}${m[3] ? '(現在値)' : ''}以上？`, 5],
@@ -106,6 +109,11 @@ const num = (s, lang) => (lang === 'de' ? s.replace(/,/g, '.') : s);
 const C3 = ['(?:XCB|CTN)'];
 // Detail sentences
 const S = [
+  [/^Counts for the next upload on the CoDeTech YouTube channel with Core Chronicle\(s\) or Core Minute in the title, short or long\.$/, (m, lang) => (lang === 'de' ? 'Es zählt das nächste Video auf dem YouTube-Kanal CoDeTech mit Core Chronicle(s) oder Core Minute im Titel, egal ob kurz oder lang.' : 'CoDeTechのYouTubeチャンネルで、タイトルにCore Chronicle(s)またはCore Minuteを含む次の動画が対象です(長さは問いません)。')],
+  [/^YES if the name Derek is spoken, shown on screen or written in the title or description\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn der Name Derek gesagt wird, im Bild steht oder in Titel oder Beschreibung vorkommt.' : 'Derekの名前が話される、画面に表示される、またはタイトルか説明文に書かれていればYES。')],
+  [/^Resolved by hand by the CalloutCore team\.$/, (m, lang) => (lang === 'de' ? 'Wird vom CalloutCore-Team von Hand aufgelöst.' : 'CalloutCoreチームが手動で判定します。')],
+  [/^Calls close the moment the video is published\.$/, (m, lang) => (lang === 'de' ? 'Tipps schließen, sobald das Video online ist.' : '動画が公開された時点で締め切ります。')],
+  ...FUN_S,
   [/^(Quick daily call: |Up or down\? )?(XCB|CTN) price on Ping \(the exchange where (?:XCB and CTN trade|XCB trades)\), median of the last hour before (.+?)(, vs\. the price when this question opened)?\.$/, (m, lang) => {
     const d = date(m[3]); if (!d) return null;
     return lang === 'de'
@@ -166,6 +174,7 @@ function details(text, lang) {
 void C3;
 
 const W = [
+  ...FUN_S,
   [/^Now (.+?), (has to hold that level|needs ([+-]?[\d.]+) %) in (\d+) (h|days); typical daily move ±([\d.]+) %\.$/, (m, lang) => lang === 'de'
     ? `Aktuell ${m[1]}, ${m[3] === undefined ? 'muss das Niveau halten' : 'braucht ' + m[3].replace('.', ',') + ' %'} in ${m[4]} ${m[5] === 'h' ? 'Std.' : 'Tagen'}; typische Tagesbewegung ±${m[6].replace('.', ',')} %.`
     : `現在${m[1]}。${m[4]}${m[5] === 'h' ? '時間' : '日'}で${m[3] === undefined ? 'この水準を維持する必要あり' : m[3] + '%の変動が必要'}。1日の典型的な変動は±${m[6]}%。`],

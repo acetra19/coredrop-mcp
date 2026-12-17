@@ -14,7 +14,8 @@ import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botNa
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
 import { rules as reasonRules, moderate, moderateImage, aiEnabled, REPORTS_TO_HIDE } from './reasons.js';
 import { pickMissions, progress, missionText, helps, BONUS } from './missions.js';
-import { live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
+import { FUN_SLOTS, funQuestion, funMeasure, isFun } from './fun.js';
+import { dailyVol, live, latest, settleValue, history, supply, botCall, feedFor, isMcap, ytFeed, isShort, ytChannelId } from './feeds.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.ORACLE_DATA || path.join(HERE, '..', 'data', 'oracle.json');
@@ -47,6 +48,9 @@ const SEED = [
     detail: 'YES if block 20,290,000 is mined before 1 January 2027, 00:00 CET (Berlin), read straight from the chain. One block takes about 7.3 seconds, so it is close.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_by', n: 20290000 } },
   { id: 'fun-nye-parity', type: 'yesno', question: 'New Year coin flip: will the first Core block of 2027 have an even number?',
     detail: 'The first block mined at or after 1 January 2027, 00:00 CET (Berlin). YES if its number is even. Pure luck, so 50 % is the honest call.', closesAt: '2026-12-31T22:00:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_parity' } },
+  // 17.12. (Flo): the server spots the video and closes the calls; yes/no is decided by listening (YouTube blocks caption downloads)
+  { id: 'derek-chronicles-1', type: 'yesno', question: 'Will Derek be mentioned in the next Core Chronicles?',
+    detail: 'Counts for the next upload on the CoDeTech YouTube channel with Core Chronicle(s) or Core Minute in the title, short or long. YES if the name Derek is spoken, shown on screen or written in the title or description. Calls close the moment the video is published. Resolved by hand by the CalloutCore team.', closesAt: '2027-01-31T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'manual', watch: { channel: 'UCRvIwSXU04Yaw4rkRzkJNHQ', title: 'core (chronicle|minute)' } } },
   { id: 'xcb-jan', type: 'number', unit: 'USD', question: 'What will 1 XCB cost in USD on 31 January 2027?',
     detail: 'XCB price on Ping (the exchange where XCB trades), median of the last hour before 31 Jan 2027, 23:59 CET. Closest guess wins.', closesAt: '2027-01-17T22:59:00Z', resolvesAt: '2027-01-31T22:59:00Z', resolver: { kind: 'xcb_price' } },
 ];
@@ -240,7 +244,8 @@ function categoryOf(m) {
   if (k.startsWith('ctn')) return 'CTN';
   if (k.startsWith('yt_')) return 'Video';
   if (k === 'token_listed' || k === 'cmc_exchange') return 'Listings';
-  if (FUN.has(k)) return 'Fun';
+  if (FUN.has(k) || isFun(k)) return 'Fun';
+  if (m.resolver?.watch) return 'Video';
   if (k === 'manual') return 'Core';
   if (k.startsWith('qpon')) return 'QPON';
   if (k.startsWith('dockie_price')) return 'Market';
@@ -761,7 +766,11 @@ async function firstBlockAt(ts) {
 const callersTotal = () => new Set(Object.values(db.tips).flatMap((t) => Object.keys(t))).size;
 const FUN = new Set(['crowd_count', 'callers_total', 'digit_xcb', 'block_by', 'block_parity']);
 const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity']);
+/** Players whose very first call fell between two times (ms). */
+function newCallers(from, to) { const first = {}; for (const e of db.log) { const t = Date.parse(e.at); if (!(first[e.who] <= t)) first[e.who] = t; } return Object.values(first).filter((t) => t >= from && t < to).length; }
+const funMedian = async (key, at) => { const v = settleValue(key, at); return v !== null ? v : Date.now() - at < 2 * 3600_000 ? live(key) : null; };
 async function settleMeasure(m) {
+  if (isFun(m.resolver?.kind)) return funMeasure(m, { median: funMedian, tips: Object.keys(db.tips[m.id] || {}).length, newCallers });
   const r = m.resolver || {}; const f = feedFor(r.kind || '');
   if (r.kind === 'crowd_count') return Object.keys(db.tips[m.id] || {}).length;
   if (r.kind === 'block_by') { const b = await firstBlockAt(Date.parse(m.resolvesAt)).catch(() => null); return b === null ? null : b - 1; }
@@ -823,7 +832,7 @@ async function autoResolve() {
       if (Date.now() - Date.parse(m.resolvesAt) > 24 * 3600_000) { m.status = 'void'; m.voidReason = 'Data source unavailable for 24 h.'; save(); console.log('[callout] voided', m.id); }
       continue;
     }
-    m.outcome = m.type === 'yesno' ? (BOOL_KINDS.has(r.kind) ? !!v : v >= r.n) : v;
+    m.outcome = m.type === 'yesno' ? (BOOL_KINDS.has(r.kind) || isFun(r.kind) ? !!v : v >= r.n) : v;
     m.measured = v;
     m.status = 'resolved'; m.resolvedAt = new Date().toISOString(); settle(m); save();
     console.log('[callout] auto-resolved', m.id, m.outcome);
@@ -861,6 +870,13 @@ async function recurring() {
   const dd = new Date(Date.now() + 20 * 3600_000); dd.setUTCHours(19, 0, 0, 0); if (dd.getTime() < Date.now() + 20 * 3600_000) dd.setUTCDate(dd.getUTCDate() + 1);
   if (!openSeries('d-xcb-up')) { const now = await live('xcb'); if (now) addSeries({ id: 'd-xcb-up-' + dd.toISOString().slice(0, 10), series: 'd-xcb-up', type: 'yesno', question: `Daily: will 1 XCB cost at least ${fmtUsd(now)} on ${berlinDay(dd)}, 20:00?`, detail: `Quick daily call: XCB price on ${PING}, vs. the price when this question opened. A new one opens every day.`, closesAt: new Date(dd.getTime() - 8 * 3600_000).toISOString(), resolvesAt: dd.toISOString(), resolver: { kind: 'xcb_price_at_least', n: now } }); }
   if (!openSeries('d-ctn-up')) { const now = await live('ctn'); if (now) addSeries({ id: 'd-ctn-up-' + dd.toISOString().slice(0, 10), series: 'd-ctn-up', type: 'yesno', question: `Daily: will 1 CTN cost at least ${fmtUsd(now)} on ${berlinDay(dd)}, 20:00?`, detail: `Quick daily call: CTN price on ${PING}, vs. the price when this question opened. A new one opens every day.`, closesAt: new Date(dd.getTime() - 8 * 3600_000).toISOString(), resolvesAt: dd.toISOString(), resolver: { kind: 'ctn_price_at_least', n: now } }); }
+  // one fun question a day, plus the Christmas special (fun.js)
+  for (const slot of FUN_SLOTS) {
+    if (openSeries(slot)) continue;
+    const recentQ = db.markets.filter((m) => m.status === 'resolved').slice(-8).map((m) => Object.keys(db.tips[m.id] || {}).length), avg = (a, d) => (a.length ? Math.max(1, Math.round(a.reduce((x, y) => x + y, 0) / a.length)) : d);
+    const q = await funQuestion(slot, { settle: dd.getTime(), when: `${berlinDay(dd)}, 20:00`, closeWhen: `${berlinDay(new Date(dd.getTime() - 8 * 3600_000))}, 12:00`, price: (k) => funMedian(k, Date.now()), vol: dailyVol, herd: avg(recentQ, 10), rookies: Math.round(newCallers(Date.now() - 3 * 86400_000, Date.now()) / 3) });
+    if (q) addSeries(q);
+  }
   // market caps: end of week, end of month, end of year
   const mo = lastDayOfMonth(9), moClose = new Date(mo.getTime() - 7 * 86400_000).toISOString(), moName = berlinDay(mo, { month: 'long', year: 'numeric' }), moId = mo.toISOString().slice(0, 7);
   let yr = endOfYear(10); if (yr.getTime() === mo.getTime()) yr = endOfYear(40); // December: month end = year end, so ask about next year
@@ -904,10 +920,10 @@ setInterval(() => recurring().catch((e) => console.log('[callout] recurring', e.
 /** Watch channels: when the next video appears, close calls and settle 24 h later. */
 async function watchVideos() {
   for (const m of db.markets) {
-    const r = m.resolver || {}; if (m.status !== 'open' || r.kind !== 'yt_next_views' || m.video) continue;
-    const feed = await ytFeed(r.channel).catch(() => []);
+    const r = m.resolver || {}; if (m.status !== 'open' || (r.kind !== 'yt_next_views' && !r.watch) || m.video) continue;
+    const feed = await ytFeed(r.watch?.channel || r.channel).catch(() => []);
     for (const v of feed.filter((x) => x.published > Date.parse(m.createdAt)).sort((a, b) => a.published - b.published)) {
-      if ((await isShort(v.id).catch(() => null)) !== (r.format === 'short')) continue;
+      if (r.watch ? !new RegExp(r.watch.title, 'i').test(v.title) : (await isShort(v.id).catch(() => null)) !== (r.format === 'short')) continue;
       m.video = { id: v.id, title: v.title, published: new Date(v.published).toISOString() };
       m.closesAt = new Date(Math.min(Date.parse(m.closesAt), v.published)).toISOString();
       m.resolvesAt = new Date(v.published + 24 * 3600_000).toISOString(); save();
