@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 17;
+export const CORE_V = 18;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -48,6 +48,10 @@ export const SKIP_MIN = 650;
 // low ceilings over some stretches (bump your head and you are pushed back down, no crash), and the shape of the course
 // (waves, a climb in the middle, or low and flat).
 export const RULES17_FROM = '2026-12-19';
+// Rules 18 (from 20 Dec 2026): a ceiling is a solid block (400 px high, as drawn). Before, touching it from the side or from
+// above pulled you down through it. Now: from below you are pushed down (as before), from the side you bounce back off it,
+// and on top you can land and slide along it.
+export const RULES18_FROM = '2026-12-20', CEIL_H = 400;
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 /** Stars (big ⭐ gems) on a course: what a Star Run can reach at most. */
@@ -149,7 +153,7 @@ export function buildCourse(day, blocks) {
     const oc = orb && under(orb); if (oc && orb.y0 - orb.amp < oc.y + 60) orb.amp = Math.max(80, orb.y0 - (oc.y + 60));
   }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES17_FROM ? 17 : day >= RULES16_FROM ? 16 : day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings, orb, floor, ...(day >= RULES17_FROM ? { wind: mods.wind, blocks: mods.blocks, shape: mods.shape, ceil } : {}) };
+  return { day, rules: day >= RULES18_FROM ? 18 : day >= RULES17_FROM ? 17 : day >= RULES16_FROM ? 16 : day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings, orb, floor, ...(day >= RULES17_FROM ? { wind: mods.wind, blocks: mods.blocks, shape: mods.shape, ceil } : {}) };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -220,7 +224,18 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       if (!o.got) { const q = orbAt(o, S.frame); if (Math.abs(q.x - P.x) < 54 && Math.abs(q.y - P.y) < 54) { o.got = true; o.second = S.frame + ORB_2ND; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: q.x, y: q.y, n: 1 }); } }
       else if (o.second && S.frame >= o.second) { o.second = 0; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: P.x, y: P.y, n: 2 }); }
     }
-    if (course.ceil) for (const c of course.ceil) if (P.x > c.x && P.x < c.x + c.w && P.y < c.y + 18) { P.y = c.y + 18; if (P.vy < 0) { P.vy = -P.vy * 0.3; ev.push({ e: 'ceil', x: P.x, y: c.y }); } break; }
+    if (course.ceil && course.rules >= 18) for (const c of course.ceil) {
+      const R = 18, top = c.y - CEIL_H - R; // the block plus the dog's radius
+      if (P.x <= c.x - R || P.x >= c.x + c.w + R || P.y <= top || P.y >= c.y + R) continue;
+      const px = P.x - P.vx * DT, py = P.y - P.vy * DT; // where it was a step ago
+      if (py >= c.y + R) { P.y = c.y + R; if (P.vy < 0) { P.vy = -P.vy * 0.3; ev.push({ e: 'ceil', x: P.x, y: c.y }); } }
+      else if (py <= top) { P.y = top; if (P.vy > 0) { if (P.vy > 150) ev.push({ e: 'roof', x: P.x, y: c.y - CEIL_H }); P.vy = -P.vy * 0.25; } }
+      else if (px <= c.x - R) { P.x = c.x - R; if (P.vx > 0) { P.vx = -P.vx * 0.3; ev.push({ e: 'wall', x: c.x, y: P.y }); } }
+      else if (px >= c.x + c.w + R) { P.x = c.x + c.w + R; if (P.vx < 0) P.vx = -P.vx * 0.3; }
+      else { P.y = c.y + R; if (P.vy < 0) P.vy = 0; } // already inside (should not happen): out below
+      break;
+    }
+    else if (course.ceil) for (const c of course.ceil) if (P.x > c.x && P.x < c.x + c.w && P.y < c.y + 18) { P.y = c.y + 18; if (P.vy < 0) { P.vy = -P.vy * 0.3; ev.push({ e: 'ceil', x: P.x, y: c.y }); } break; }
     if (P.y > FLOOR && P.vy > 0 && course.floor) for (const f of course.floor) {
       if (P.x < f.x || P.x > f.x + f.w) continue;
       if (f.kind === 'tramp') { P.y = FLOOR; P.vy = -Math.max(1000, P.vy * 0.9); if (S.hook) release('bounce'); ev.push({ e: 'bounce', x: P.x }); }
