@@ -923,6 +923,12 @@ async function recurring() {
 
 setTimeout(() => recurring().catch((e) => console.log('[callout] recurring', e.message)), 5000).unref();
 setInterval(() => recurring().catch((e) => console.log('[callout] recurring', e.message)), 30 * 60_000).unref();
+// 18.12. (Flo): daily questions close at 12:00, the 30-min tick left a gap until the next ones opened. Check every minute.
+let recurBusy = false;
+setInterval(() => {
+  if (recurBusy || ['d-xcb-up', 'd-ctn-up', ...FUN_SLOTS.filter((s) => s.startsWith('d-'))].every(openSeries)) return;
+  recurBusy = true; recurring().catch((e) => console.log('[callout] recurring', e.message)).finally(() => { recurBusy = false; });
+}, 60_000).unref();
 
 /** Watch channels: when the next video appears, close calls and settle 24 h later. */
 async function watchVideos() {
