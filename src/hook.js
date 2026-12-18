@@ -23,6 +23,7 @@ const saveNow = () => { clearTimeout(saveT); fs.mkdirSync(path.dirname(FILE), { 
 const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v >= 0 ? v : d; };
 export const PRIZE = {
   day: () => [num('HOOK_DAY_1', 10_000), num('HOOK_DAY_2', 5_000), num('HOOK_DAY_3', 2_500)], month: () => [num('HOOK_MONTH_1', 100_000), num('HOOK_MONTH_2', 50_000), num('HOOK_MONTH_3', 25_000)],
+  star: () => [num('HOOK_STAR_1', 5_000), num('HOOK_STAR_2', 2_000), num('HOOK_STAR_3', 1_000)], starStart: '2026-12-19', // Star Run day prizes (18.12., Flo)
   dayMin: () => num('HOOK_DAY_MIN_PLAYERS', 3), monthMin: () => num('HOOK_MONTH_MIN_PLAYERS', 5), budget: () => num('HOOK_BUDGET', 2_000_000), start: '2026-12-16',
 };
 const PTS = (place) => (place === 1 ? 10 : place === 2 ? 7 : place === 3 ? 5 : place <= 10 ? 3 : 1); // month points per day placement
@@ -86,6 +87,8 @@ function monthBoard(month, limit = 20) {
   for (const [day, D] of Object.entries(db.days)) {
     if (monthOf(day) !== month) continue;
     board(D, 1e9).forEach((r) => { const e = (pts[r.uid] ||= { points: 0, days: 0, wins: 0 }); e.points += PTS(r.place); e.days++; if (r.place === 1) e.wins++; });
+    // 18.12. (Flo): the month counts Time Race and Star Run together, with the same points per place
+    if (day >= PRIZE.starStart) starBoard(D, 1e9).forEach((r) => { const e = (pts[r.uid] ||= { points: 0, days: 0, wins: 0 }); e.points += PTS(r.place); if (r.place === 1) e.wins++; });
   }
   return Object.entries(pts).sort((a, b) => b[1].points - a[1].points || b[1].wins - a[1].wins).slice(0, limit).map(([uid, e], i) => ({ place: i + 1, uid, ...pubName(uid), ...e }));
 }
@@ -153,7 +156,7 @@ async function overview(u) {
     day, coreV: CORE_V, course, best: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u?.id)),
     me: u ? { id: u.id, ...pubName(u.id), star: starOf(D, u.id), best: me?.best ?? null, bestPct: me?.best != null ? 100 : me?.bestX ? pct(me.bestX) : null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me && (me.best != null || me.bestX > 0) ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
     board: board(D), month: monthBoard(monthOf(day)), players: board(D, 1e9).length, starBoard: starBoard(D), starGhost: ghostPub(D, D.starBest), starsMax: starsOf(course),
-    prizes: { day: PRIZE.day(), month: PRIZE.month(), dayMin: PRIZE.dayMin(), monthMin: PRIZE.monthMin(), on: payoutEnabled() },
+    prizes: { day: PRIZE.day(), star: PRIZE.star(), month: PRIZE.month(), dayMin: PRIZE.dayMin(), monthMin: PRIZE.monthMin(), on: payoutEnabled() },
     yesterday: yb ? { ...yb, uid: undefined } : null, paid: pays, nextCourse: Date.parse(day + 'T00:00:00Z') + 86400_000,
   };
 }
@@ -173,6 +176,15 @@ function queuePrizes() {
       if (!b[k] || !amount) return;
       db.pay[key] = { kind: 'day', period: day, place: k + 1, uid: b[k].uid, amount, status: 'queued', time: b[k].time, pct: b[k].pct, players: all.length };
     });
+    if (day >= PRIZE.starStart) {
+      const sall = starBoard(D, 1e9), sb = sall.filter((x) => !noPrize(x.uid));
+      PRIZE.star().forEach((amount, k) => {
+        const key = `s:${day}:${k + 1}`; if (taken(db.pay[key])) return; delete db.pay[key];
+        if (all.length < PRIZE.dayMin()) { db.pay[key] = { kind: 'star', period: day, place: k + 1, status: 'too_few_players', players: all.length }; return; }
+        if (!sb[k] || !amount) return;
+        db.pay[key] = { kind: 'star', period: day, place: k + 1, uid: sb[k].uid, amount, status: 'queued', stars: sb[k].stars, time: sb[k].time, players: all.length };
+      });
+    }
   }
   const month = monthOf(today);
   const months = new Set(Object.keys(db.days).map(monthOf));
@@ -188,9 +200,9 @@ function queuePrizes() {
   }
 }
 const TXT = {
-  en: { day: '🪝 <b>{a} $DOCKIE for place #{n} in dOckie Hook on {p}!</b> It is already in your Core wallet.', month: '🪝 <b>{a} $DOCKIE for place #{n} in the dOckie Hook month {p}!</b> It is already in your Core wallet.' },
-  de: { day: '🪝 <b>{a} $DOCKIE für Platz {n} bei dOckie Hook am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
-  ja: { day: '🪝 <b>{p}のdOckie Hookで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
+  en: { star: '⭐ <b>{a} $DOCKIE for place #{n} in the dOckie Hook Star Run on {p}!</b> It is already in your Core wallet.', day: '🪝 <b>{a} $DOCKIE for place #{n} in dOckie Hook on {p}!</b> It is already in your Core wallet.', month: '🪝 <b>{a} $DOCKIE for place #{n} in the dOckie Hook month {p}!</b> It is already in your Core wallet.' },
+  de: { star: '⭐ <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Star-Run am {p}!</b> Sie sind schon in deiner Core-Wallet.', day: '🪝 <b>{a} $DOCKIE für Platz {n} bei dOckie Hook am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
+  ja: { star: '⭐ <b>{p}のdOckie Hook Star Runで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', day: '🪝 <b>{p}のdOckie Hookで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
 };
 async function payRound() {
   if (payBusy) return; payBusy = true;
@@ -204,7 +216,7 @@ async function payRound() {
       if (e.status === 'sending' || e.status === 'failed') { e.hold = 'admin'; continue; } // never resend blindly
       if (!payoutEnabled()) { e.status = 'ready'; continue; }
       let c = null; try { c = await calloutRead.certified(e.uid); } catch { /* source down */ }
-      const open = e.kind === 'day' && !process.env.COREPASS_API_KEY; // small day prizes go out without the ID check until the CorePass key exists (farm check below stays)
+      const open = (e.kind === 'day' || e.kind === 'star') && !process.env.COREPASS_API_KEY; // small day prizes go out without the ID check until the CorePass key exists (farm check below stays)
       if (c === null && !open) { e.status = 'waiting_verification'; continue; }
       if (!c && !open) { e.status = 'not_verified'; continue; }
       if (e.review !== 'approved') { const flags = (await farmOf(e.uid)).flags || []; if (flags.length) { e.status = 'review'; e.flags = flags; continue; } }
