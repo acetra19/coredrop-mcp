@@ -926,7 +926,7 @@ setInterval(() => recurring().catch((e) => console.log('[callout] recurring', e.
 // 18.12. (Flo): daily questions close at 12:00, the 30-min tick left a gap until the next ones opened. Check every minute.
 let recurBusy = false;
 setInterval(() => {
-  if (recurBusy || ['d-xcb-up', 'd-ctn-up', ...FUN_SLOTS.filter((s) => s.startsWith('d-'))].every(openSeries)) return;
+  if (recurBusy || ['d-xcb-up', 'd-ctn-up', ...FUN_SLOTS.filter((s) => s.startsWith('d-'))].every((k) => db.markets.some((m) => m.series === k && isOpen(m)))) return;
   recurBusy = true; recurring().catch((e) => console.log('[callout] recurring', e.message)).finally(() => { recurBusy = false; });
 }, 60_000).unref();
 
