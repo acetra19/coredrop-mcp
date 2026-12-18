@@ -50,6 +50,9 @@ export const SKIP_MIN = 650;
 export const RULES17_FROM = '2026-12-19';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
+/** Stars (big ⭐ gems) on a course: what a Star Run can reach at most. */
+export const starsOf = (course) => course.ores.filter((o) => o.kind === 'hi').length;
+
 export function rng(seed) {
   let a = 0; for (const ch of seed) a = (a * 31 + ch.charCodeAt(0)) | 0;
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -295,5 +298,5 @@ export function replay(course, opts, inputs) {
     sim.step();
     if (!S.running && (k >= inputs.length || inputs[k][0] !== S.frame)) break; // never started: nothing more can happen
   }
-  return { ok: true, done: S.done, dead: S.dead, time: S.done ? Math.round(S.t * 100) / 100 : null, frames: S.frame, rec: S.rec, releases: S.releases, x: Math.round(S.P.x) };
+  return { ok: true, done: S.done, dead: S.dead, time: S.done ? Math.round(S.t * 100) / 100 : null, frames: S.frame, rec: S.rec, releases: S.releases, x: Math.round(S.P.x), stars: S.ores.filter((o) => o.got && o.kind === 'hi').length };
 }

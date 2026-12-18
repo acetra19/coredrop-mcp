@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
-import { buildCourse, replay, CORE_V, X_END } from './hook-core.js';
+import { buildCourse, replay, CORE_V, X_END, starsOf } from './hook-core.js';
 import { authUser, farmOf } from './quest.js';
 import { adminOk } from './wall.js';
 import { rpc } from './core.js';
@@ -67,12 +67,19 @@ const key = (r) => (r.time != null ? [0, r.time] : [1, -(r.x || 0)]);
 const better = (a, b) => { if (!b) return true; const A = key(a), B = key(b); return A[0] < B[0] || (A[0] === B[0] && A[1] < B[1]); };
 const pct = (x) => Math.max(0, Math.min(99, Math.floor((100 * (x || 0)) / X_END)));
 const dayDb = (day) => (db.days[day] ||= { players: {}, ghosts: {}, best: null, recent: [] });
-const ghostPub = (D, id) => { const g = id && D.ghosts[id]; return g ? { id, ...pubName(g.uid), time: g.time, pct: g.time == null ? pct(g.x) : 100, p: g.rec } : null; };
+const ghostPub = (D, id) => { const g = id && D.ghosts[id]; return g ? { id, ...pubName(g.uid), time: g.time, pct: g.time == null ? pct(g.x) : 100, stars: g.stars, p: g.rec } : null; };
 function board(D, limit = 20) {
   const sc = (p) => ({ time: p.best, x: p.bestX });
   return Object.entries(D.players).filter(([, p]) => p.best != null || p.bestX > 0)
     .sort((a, b) => (better(sc(a[1]), sc(b[1])) ? -1 : better(sc(b[1]), sc(a[1])) ? 1 : String(a[1].bestAt).localeCompare(String(b[1].bestAt)))).slice(0, limit)
     .map(([uid, p], i) => ({ place: i + 1, uid, ...pubName(uid), time: p.best, pct: p.best != null ? 100 : pct(p.bestX), runs: p.runs }));
+}
+// 18.12. (Flo): Star Run, a second day board. Most ⭐ on a finished run wins, the time breaks ties; then whoever was first.
+const starBetter = (a, b) => !b || a.n > b.n || (a.n === b.n && a.time < b.time);
+function starBoard(D, limit = 20) {
+  return Object.entries(D.players).filter(([, p]) => p.star)
+    .sort((a, b) => b[1].star.n - a[1].star.n || a[1].star.time - b[1].star.time || String(a[1].star.at).localeCompare(String(b[1].star.at))).slice(0, limit)
+    .map(([uid, p], i) => ({ place: i + 1, uid, ...pubName(uid), stars: p.star.n, time: p.star.time, pct: 100 }));
 }
 function monthBoard(month, limit = 20) {
   const pts = {};
@@ -111,20 +118,28 @@ async function submit(u, b) {
   if (r.done) me.fin++;
   const run = { time: r.time, x: r.done ? X_END : r.x };
   const id = crypto.randomBytes(5).toString('hex');
-  D.ghosts[id] = { uid: u.id, time: r.time, x: run.x, rec: r.rec, at: me.at };
+  D.ghosts[id] = { uid: u.id, time: r.time, x: run.x, rec: r.rec, at: me.at, stars: r.stars };
+  let newStar = false, dayStar = false;
+  if (r.done) {
+    const s = { n: r.stars, time: r.time, at: me.at, id };
+    if (starBetter(s, me.star)) { me.star = s; newStar = true; }
+    const cs = D.starBest && D.ghosts[D.starBest];
+    if (starBetter(s, cs ? { n: cs.stars, time: cs.time } : null)) { D.starBest = id; dayStar = true; }
+  }
   D.recent.unshift(id);
   if (better(run, { time: me.best, x: me.bestX || 0 }) && (r.done || r.x > (me.bestX || 0))) { me.best = r.time; me.bestX = run.x; me.bestAt = me.at; me.bestId = id; newBest = true; }
   const cur = D.best && D.ghosts[D.best];
   if (better(run, cur ? { time: cur.time, x: cur.x } : null) && run.x > 0) { D.best = id; dayBest = true; }
   // keep: current best, everyone's best, the last 20 runs and any ghost a page may still be playing against (last 30 min)
-  const keep = new Set([D.best, ...D.recent.slice(0, 20), ...Object.values(D.players).map((p) => p.bestId)]);
+  const keep = new Set([D.best, D.starBest, ...D.recent.slice(0, 20), ...Object.values(D.players).flatMap((p) => [p.bestId, p.star?.id])]);
   D.recent = D.recent.slice(0, 20);
   for (const [gid, g] of Object.entries(D.ghosts)) if (!keep.has(gid) && Date.now() - Date.parse(g.at) > 30 * 60_000) delete D.ghosts[gid];
   save();
   const place = me.best == null && !(me.bestX > 0) ? null : board(D, 1e9).findIndex((x) => x.uid === u.id) + 1;
-  return { ok: true, time: r.time, dead: r.dead, pct: r.done ? 100 : pct(r.x), mismatch, newBest, dayBest, best: me.best, bestPct: me.best != null ? 100 : pct(me.bestX), place, echoes: r.releases, players: board(D, 1e9).length, ghost: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u.id)), board: board(D) };
+  return { ok: true, time: r.time, dead: r.dead, pct: r.done ? 100 : pct(r.x), mismatch, newBest, dayBest, best: me.best, bestPct: me.best != null ? 100 : pct(me.bestX), place, echoes: r.releases, players: board(D, 1e9).length, ghost: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u.id)), board: board(D), stars: r.stars, newStar, dayStar, star: starOf(D, u.id), starGhost: ghostPub(D, D.starBest), starBoard: starBoard(D) };
 }
 
+const starOf = (D, uid) => { const p = D.players[uid]; return p?.star ? { n: p.star.n, time: p.star.time, place: starBoard(D, 1e9).findIndex((x) => x.uid === uid) + 1 } : null; };
 function relayFor(D, uid) { // the player before you: the latest finished run by someone else
   for (const id of D.recent) { const g = D.ghosts[id]; if (g && g.uid !== uid) return id; }
   return null;
@@ -136,8 +151,8 @@ async function overview(u) {
   const pays = Object.values(db.pay).filter((e) => e.status === 'ok').slice(-8).reverse().map((e) => ({ kind: e.kind, period: e.period, place: e.place, amount: e.amount, ...pubName(e.uid) }));
   return {
     day, coreV: CORE_V, course, best: ghostPub(D, D.best), relay: ghostPub(D, relayFor(D, u?.id)),
-    me: u ? { id: u.id, ...pubName(u.id), best: me?.best ?? null, bestPct: me?.best != null ? 100 : me?.bestX ? pct(me.bestX) : null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me && (me.best != null || me.bestX > 0) ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
-    board: board(D), month: monthBoard(monthOf(day)), players: board(D, 1e9).length,
+    me: u ? { id: u.id, ...pubName(u.id), star: starOf(D, u.id), best: me?.best ?? null, bestPct: me?.best != null ? 100 : me?.bestX ? pct(me.bestX) : null, runs: me?.runs || 0, echoes: me?.rels?.[0] || [], place: me && (me.best != null || me.bestX > 0) ? board(D, 1e9).findIndex((x) => x.uid === u.id) + 1 : null, month: monthBoard(monthOf(day), 1e9).find((x) => x.uid === u.id) || null } : null,
+    board: board(D), month: monthBoard(monthOf(day)), players: board(D, 1e9).length, starBoard: starBoard(D), starGhost: ghostPub(D, D.starBest), starsMax: starsOf(course),
     prizes: { day: PRIZE.day(), month: PRIZE.month(), dayMin: PRIZE.dayMin(), monthMin: PRIZE.monthMin(), on: payoutEnabled() },
     yesterday: yb ? { ...yb, uid: undefined } : null, paid: pays, nextCourse: Date.parse(day + 'T00:00:00Z') + 86400_000,
   };
