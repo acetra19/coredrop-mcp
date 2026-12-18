@@ -186,6 +186,13 @@ function pointsFor(m, uid) {
     return Math.round(sum / total);
   }
   const all = Object.values(db.tips[m.id] || {}).map((x) => x.value);
+  // 18.12. (Flo): number questions from now on are averaged over time like yes/no, so a last-minute update only counts
+  // for the few minutes it stood (before, only the final value counted). Older questions keep the old rule.
+  if (Date.parse(m.createdAt) >= Date.parse('2026-12-18T15:30:00Z')) {
+    let sum = 0;
+    seg.forEach((x, i) => { const a = Math.max(start, Math.min(end, x.at)); const b = i + 1 < seg.length ? Math.max(start, Math.min(end, seg[i + 1].at)) : end; sum += score(m, x.value, all) * Math.max(0, b - a); });
+    return Math.round(sum / total);
+  }
   const coverage = Math.max(0, end - Math.max(start, Math.min(end, seg[0].at))) / total;
   return Math.round(score(m, db.tips[m.id][uid].value, all) * (0.5 + 0.5 * coverage)); // numbers: closeness counts most, being early adds up to 2x
 }
@@ -245,6 +252,7 @@ async function cmcExchange(match) {
 }
 
 function categoryOf(m) {
+  if (m.cat) return m.cat; // set by hand on creation
   const k = m.resolver?.kind || '';
   if (k.startsWith('xcb')) return 'XCB';
   if (k.startsWith('ctn')) return 'CTN';
@@ -750,6 +758,7 @@ const roundV = (v) => (v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6);
 async function measure(r) {
   try {
     if (r.kind === 'callers_total') return callersTotal();
+    if (r.kind === 'duel_xcb_ctn') { const x = await live('xcb'), c = await live('ctn'); return x === null || c === null ? null : duelLead(x, c, r) > 0 ? 1 : 0; }
     if (r.kind === 'token_listed') return await tokenListed(r.address);
     if (r.kind === 'cmc_exchange') return await cmcExchange(r.match);
     if (r.kind === 'burn_delta') { const v = await live('burn'); return v === null ? null : v - (r.base || 0); }
@@ -771,7 +780,9 @@ async function firstBlockAt(ts) {
 }
 const callersTotal = () => new Set(Object.values(db.tips).flatMap((t) => Object.keys(t))).size;
 const FUN = new Set(['crowd_count', 'callers_total', 'digit_xcb', 'block_by', 'block_parity']);
-const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity']);
+const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity', 'duel_xcb_ctn']);
+// 18.12. (Flo): XCB vs CTN duel. YES if XCB's % change from its start price beats CTN's (both: median of the hour before the settle time).
+const duelLead = (x, c, r) => (x / r.bx - 1) - (c / r.bc - 1);
 /** Players whose very first call fell between two times (ms). */
 function newCallers(from, to) { const first = {}; for (const e of db.log) { const t = Date.parse(e.at); if (!(first[e.who] <= t)) first[e.who] = t; } return Object.values(first).filter((t) => t >= from && t < to).length; }
 const funMedian = async (key, at) => { const v = settleValue(key, at); return v !== null ? v : Date.now() - at < 2 * 3600_000 ? live(key) : null; };
@@ -779,6 +790,7 @@ async function settleMeasure(m) {
   if (isFun(m.resolver?.kind)) return funMeasure(m, { median: funMedian, tips: Object.keys(db.tips[m.id] || {}).length, newCallers });
   const r = m.resolver || {}; const f = feedFor(r.kind || '');
   if (r.kind === 'crowd_count') return Object.keys(db.tips[m.id] || {}).length;
+  if (r.kind === 'duel_xcb_ctn') { const at = Date.parse(m.resolvesAt), x = settleValue('xcb', at), c = settleValue('ctn', at); if (x === null || c === null) { if (Date.now() - at < 2 * 3600_000) { const lx = await live('xcb'), lc = await live('ctn'); return lx === null || lc === null ? null : duelLead(lx, lc, r) > 0 ? 1 : 0; } return null; } return duelLead(x, c, r) > 0 ? 1 : 0; }
   if (r.kind === 'block_by') { const b = await firstBlockAt(Date.parse(m.resolvesAt)).catch(() => null); return b === null ? null : b - 1; }
   if (r.kind === 'block_parity') { const b = await firstBlockAt(Date.parse(m.resolvesAt)).catch(() => null); return b === null ? null : (b % 2 === 0 ? 1 : 0); }
   if (r.kind === 'digit_xcb') {
@@ -1342,7 +1354,9 @@ export async function handleOracle(req, res, url) {
         const id = String(b.id || crypto.randomBytes(4).toString('hex')).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
         if (db.markets.some((m) => m.id === id)) throw new Error('id exists');
         if (!['yesno', 'number'].includes(b.type) || !b.question || !Date.parse(b.closesAt) || !Date.parse(b.resolvesAt)) throw new Error('type, question, closesAt, resolvesAt required');
-        const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver: { kind: 'manual' }, status: 'open', createdAt: new Date().toISOString() };
+        let resolver = { kind: 'manual' };
+        if (b.kind === 'duel_xcb_ctn') { const bx = await live('xcb'), bc = await live('ctn'); if (!bx || !bc) throw new Error('no live prices'); resolver = { kind: 'duel_xcb_ctn', bx, bc }; }
+        const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').replace(/\{bx\}/g, '$' + resolver.bx).replace(/\{bc\}/g, '$' + resolver.bc).slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver, ...(b.cat ? { cat: String(b.cat).slice(0, 20) } : {}), status: 'open', createdAt: new Date().toISOString() };
         db.markets.push(m); save(); json(res, 200, { ok: true, market: pub(m) }); return true;
       }
       if (p === '/callout/api/admin/resolve') {

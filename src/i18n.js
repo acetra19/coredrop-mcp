@@ -61,6 +61,8 @@ const Q = [
   [/^Will Core's big marketing campaign start before 31 January 2027\?$/i, (m, d, lang) => (lang === 'de' ? 'Startet Cores große Marketingkampagne vor dem 31. Januar 2027?' : 'Coreの大規模マーケティングキャンペーンは2027年1月31日までに始まる？')],
   [/^Will CorePort go live for everyone before the end of 2026\?$/i, (m, d, lang) => (lang === 'de' ? 'Geht CorePort noch vor Ende 2026 für alle live?' : 'CorePortは2026年内に一般公開される？')],
   [/^Will CorePort go live for everyone before 31 January 2027\?$/i, (m, d, lang) => (lang === 'de' ? 'Geht CorePort vor dem 31. Januar 2027 für alle live?' : 'CorePortは2027年1月31日までに一般公開される？')],
+  [/^XCB vs CTN: will XCB gain more than CTN \(in %\) until Sunday 27 December, 20:00\?$/i, (m, d, lang) => (lang === 'de' ? 'XCB gegen CTN: Legt XCB bis Sonntag, 27. Dezember, 20:00 Uhr prozentual mehr zu als CTN?' : 'XCB対CTN:12月27日(日) 20:00までにXCBはCTNより大きく(%で)上がる？')],
+  [/^Will Ping Exchange list a new token before 31 December 2026\?$/i, (m, d, lang) => (lang === 'de' ? 'Listet Ping Exchange vor dem 31. Dezember 2026 einen neuen Token?' : 'Ping Exchangeは2026年12月31日までに新しいトークンを上場する？')],
   [/^Will physical Wall Money cards be shipped by 28 February 2027\?$/i, (m, d, lang) => (lang === 'de' ? 'Werden die physischen Wall-Money-Karten bis zum 28. Februar 2027 verschickt?' : 'Wall Moneyの物理カードは2027年2月28日までに発送される？')],
   [/^How many callers will CalloutCore have by 31 December 2026\?$/i, (m, d, lang) => (lang === 'de' ? 'Wie viele Caller hat CalloutCore bis zum 31. Dezember 2026?' : '2026年12月31日までにCalloutCoreの予想参加者は何人になる？')],
   [/^How many players will call this very question before (.+)\?$/i, (m, d, lang) => lang === 'de'
@@ -113,6 +115,11 @@ const num = (s, lang) => (lang === 'de' ? s.replace(/,/g, '.') : s);
 const C3 = ['(?:XCB|CTN)'];
 // Detail sentences
 const S = [
+  [/^Start prices: XCB (\$[\d.]+), CTN (\$[\d.]+) \(18 Dec 2026\)\.$/, (m, lang) => (lang === 'de' ? `Startpreise: XCB ${m[1]}, CTN ${m[2]} (18. Dez. 2026).` : `開始価格:XCB ${m[1]}、CTN ${m[2]}(2026年12月18日)。`)],
+  [/^YES if XCB's change in % up to Sunday 27 December, 20:00 CET is bigger than CTN's \(median of the last hour for both\)\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn die prozentuale Veränderung von XCB bis Sonntag, 27. Dezember, 20:00 Uhr größer ist als die von CTN (bei beiden Median der letzten Stunde).' : '12月27日(日) 20:00 (CET)までのXCBの変化率(%)がCTNより大きければYES(どちらも直前1時間の中央値)。')],
+  [/^If both fall, the smaller loss wins\.$/, (m, lang) => (lang === 'de' ? 'Fallen beide, gewinnt der kleinere Verlust.' : '両方下落した場合は下落幅の小さい方の勝ち。')],
+  [/^YES if Ping opens trading for at least one token that was not tradable there on 18 December 2026, by 31 December 2026, 23:59 CET\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn Ping bis zum 31. Dezember 2026, 23:59 Uhr den Handel für mindestens einen Token eröffnet, der dort am 18. Dezember 2026 nicht handelbar war.' : '2026年12月31日 23:59 (CET)までに、2026年12月18日時点で取引できなかったトークンをPingが少なくとも1つ取引開始すればYES。')],
+  [/^An announcement alone does not count\.$/, (m, lang) => (lang === 'de' ? 'Eine Ankündigung allein zählt nicht.' : '発表だけではカウントしません。')],
   [/^Counts for the next upload on the CoDeTech YouTube channel with Core Chronicle\(s\) or Core Minute in the title, short or long\.$/, (m, lang) => (lang === 'de' ? 'Es zählt das nächste Video auf dem YouTube-Kanal CoDeTech mit Core Chronicle(s) oder Core Minute im Titel, egal ob kurz oder lang.' : 'CoDeTechのYouTubeチャンネルで、タイトルにCore Chronicle(s)またはCore Minuteを含む次の動画が対象です(長さは問いません)。')],
   [/^YES if the name Derek is spoken, shown on screen or written in the title or description\.$/, (m, lang) => (lang === 'de' ? 'JA, wenn der Name Derek gesagt wird, im Bild steht oder in Titel oder Beschreibung vorkommt.' : 'Derekの名前が話される、画面に表示される、またはタイトルか説明文に書かれていればYES。')],
   [/^Resolved by hand by the CalloutCore team\.$/, (m, lang) => (lang === 'de' ? 'Wird vom CalloutCore-Team von Hand aufgelöst.' : 'CalloutCoreチームが手動で判定します。')],
@@ -180,6 +187,7 @@ void C3;
 
 const W = [
   ...FUN_S,
+  [/^So far XCB ([+-][\d.]+) %, CTN ([+-][\d.]+) %\.$/, (m, lang) => (lang === 'de' ? `Bisher XCB ${m[1].replace('.', ',')} %, CTN ${m[2].replace('.', ',')} %.` : `ここまでXCB ${m[1]}%、CTN ${m[2]}%。`)],
   [/^Now (.+?), (has to hold that level|needs ([+-]?[\d.]+) %) in (\d+) (h|days); typical daily move ±([\d.]+) %\.$/, (m, lang) => lang === 'de'
     ? `Aktuell ${m[1]}, ${m[3] === undefined ? 'muss das Niveau halten' : 'braucht ' + m[3].replace('.', ',') + ' %'} in ${m[4]} ${m[5] === 'h' ? 'Std.' : 'Tagen'}; typische Tagesbewegung ±${m[6].replace('.', ',')} %.`
     : `現在${m[1]}。${m[4]}${m[5] === 'h' ? '時間' : '日'}で${m[3] === undefined ? 'この水準を維持する必要あり' : m[3] + '%の変動が必要'}。1日の典型的な変動は±${m[6]}%。`],

@@ -209,6 +209,12 @@ export async function botCall(m, measureNow) {
   if (k === 'crowd_count') return { value: r.guess || 10, why: 'A guess for launch week: a handful of early callers.' };
   if (k === 'callers_total') { const now = await measureNow(r); return now === null ? null : { value: Math.round(now + 2 * days), why: `Now ${now} callers; the bot expects about 2 new ones a day.` }; }
   if (k === 'digit_xcb') return { value: 10, why: 'One digit out of ten: 10 %.' };
+  if (k === 'duel_xcb_ctn') {
+    const x = await live('xcb'), c = await live('ctn'); if (x === null || c === null) return null;
+    const lead = (x / r.bx - 1) - (c / r.bc - 1), sd = Math.sqrt(dailyVol('xcb') ** 2 + dailyVol('ctn') ** 2) * Math.sqrt(days);
+    const pct = (v) => (v >= 0 ? '+' : '') + (Math.round(v * 1000) / 10).toFixed(1) + ' %';
+    return { value: clampP(100 * Phi(lead / sd)), why: `So far XCB ${pct(x / r.bx - 1)}, CTN ${pct(c / r.bc - 1)}.` };
+  }
   if (k === 'block_parity') return { value: 50, why: 'Pure coin flip.' };
   if (k === 'block_by') {
     const head = parseInt(await rpc('xcb_blockNumber', []), 16); const b1 = await rpc('xcb_getBlockByNumber', ['0x' + head.toString(16), false]); const b0 = await rpc('xcb_getBlockByNumber', ['0x' + (head - 20000).toString(16), false]);
