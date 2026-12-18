@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 15;
+export const CORE_V = 16;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -32,6 +32,17 @@ export const RULES14_FROM = '2026-12-18';
 // Rules 15 (from 18 Dec 2026): near the floor the hook reaches further (up to +200 px) and may take an anchor you just passed;
 // the rope reels in while you fly towards the anchor, so a hook is never slack.
 export const RULES15_FROM = '2026-12-18';
+// Rules 16 (from 19 Dec 2026, idea: Bo): one boost orb floats up and down in the middle third. Touch it for a double boost
+// (a push forward now and a second one 0.35 s later). It moves with the run clock, so catching it high is a matter of timing.
+export const RULES16_FROM = '2026-12-19', ORB_PER = 300, ORB_2ND = 42; // 2.5 s for one up-and-down; second push after 42 frames
+/** Orb position at a frame: a smoothed triangle wave (only + - * /, like the rest of the physics). */
+export function orbAt(orb, frame) {
+  const ph = ((frame + orb.off) % ORB_PER) / ORB_PER, t = ph < 0.5 ? ph * 2 : 2 - ph * 2, sm = t * t * (3 - 2 * t);
+  return { x: orb.x, y: orb.y0 - orb.amp * sm };
+}
+// Rules 16 also brings the floor to life, different every day: trampolines bounce you back up, and over water you skip
+// like a flat stone if you are fast enough (and lose a bit of speed), too slow and you sink.
+export const SKIP_MIN = 650;
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -76,8 +87,26 @@ export function buildCourse(day, blocks) {
       if (U() < 0.14) rings.push({ x: Math.round(a.x + 40 + U() * 120), y: Math.round(top - 280 - U() * 150) });
     }
   }
+  // rules 16: the boost orb, in the middle third, from its own generator
+  let orb = null;
+  if (day >= RULES16_FROM) {
+    const O = rng('hook-orb-' + day), x0 = X_END / 3 + 1200 + O() * (X_END / 3 - 2400);
+    let k = 0; while (k < anchors.length - 2 && anchors[k + 1].x < x0) k++;
+    const a = anchors[k], b = anchors[k + 1], top = Math.min(a.y, b.y);
+    orb = { x: Math.round((a.x + b.x) / 2), y0: Math.round(Math.min(640, Math.max(a.y, b.y) + 170)), amp: 0, off: Math.floor(O() * ORB_PER) };
+    orb.amp = Math.round(orb.y0 - (top - 230)); // from below the anchors up to well above them
+  }
+  // rules 16: the floor of the day (own generator): some days trampolines, some days water, some days both
+  const floor = [];
+  if (day >= RULES16_FROM) {
+    const F = rng('hook-floor-' + day), m = F(), nT = m < 0.35 ? 3 + Math.floor(F() * 3) : m < 0.7 ? 0 : 2 + Math.floor(F() * 2), nW = m < 0.35 ? 0 : m < 0.7 ? 3 + Math.floor(F() * 3) : 2 + Math.floor(F() * 2);
+    const want = []; for (let k = 0; k < nT; k++) want.push('tramp'); for (let k = 0; k < nW; k++) want.push('water');
+    for (let k = want.length - 1; k > 0; k--) { const j = Math.floor(F() * (k + 1)); [want[k], want[j]] = [want[j], want[k]]; }
+    const seg = (X_END - 3400) / Math.max(1, want.length);
+    want.forEach((kind, k) => { const w = kind === 'tramp' ? 200 : Math.round(320 + F() * 260); floor.push({ kind, x: Math.round(2200 + k * seg + F() * (seg - w - 100)), w }); });
+  }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings };
+  return { day, rules: day >= RULES16_FROM ? 16 : day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings, orb, floor };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -91,7 +120,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
   const ech = echoes.map(([x, y]) => ({ x, y, used: false, type: 'echo' }));
   const st = course.start || { x: 120, y: 380, vx: 520, vy: -120 };
   const S = { P: { x: st.x, y: st.y, vx: 0, vy: 0 }, hook: null, ropeL: 0, hookT: 0, t: 0, frame: 0, gCool: 0, heat: 0, jamT: 0, jamLen: 0, want: false, running: false, done: false, dead: false,
-    rec: [], releases: [], inputs: [], anchors, ores, rings, echoes: ech, gas: course.gas, ghost };
+    rec: [], releases: [], inputs: [], anchors, ores, rings, echoes: ech, gas: course.gas, ghost, orb: course.orb ? { ...course.orb, got: false, second: 0 } : null };
   const queue = [];
   let ev = [];
 
@@ -143,6 +172,18 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     if (S.frame % 2 === 0) S.rec.push([Math.round(P.x * 10) / 10, Math.round(P.y * 10) / 10]);
     for (const o of S.ores) if (!o.got && Math.abs(o.x - P.x) < (o.kind ? 36 : 30) && Math.abs(o.y - P.y) < (o.kind ? 36 : 30)) { o.got = true; S.t = Math.max(0, S.t - (o.kind === 'hi' ? HI_ORE : 0.25)); ev.push({ e: 'ore', x: o.x, y: o.y, kind: o.kind || null }); }
     for (const r of S.rings) if (!r.got && Math.abs(r.x - P.x) < 48 && Math.abs(r.y - P.y) < 48) { r.got = true; P.vx = Math.min(1600, P.vx + 380); P.vy = Math.min(P.vy, 0) - 120; ev.push({ e: 'ring', x: r.x, y: r.y }); }
+    if (S.orb) {
+      const o = S.orb;
+      if (!o.got) { const q = orbAt(o, S.frame); if (Math.abs(q.x - P.x) < 54 && Math.abs(q.y - P.y) < 54) { o.got = true; o.second = S.frame + ORB_2ND; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: q.x, y: q.y, n: 1 }); } }
+      else if (o.second && S.frame >= o.second) { o.second = 0; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: P.x, y: P.y, n: 2 }); }
+    }
+    if (P.y > FLOOR && P.vy > 0 && course.floor) for (const f of course.floor) {
+      if (P.x < f.x || P.x > f.x + f.w) continue;
+      if (f.kind === 'tramp') { P.y = FLOOR; P.vy = -Math.max(1000, P.vy * 0.9); if (S.hook) release('bounce'); ev.push({ e: 'bounce', x: P.x }); }
+      else if (P.vx >= SKIP_MIN) { P.y = FLOOR; P.vy = -Math.max(420, P.vy * 0.5); P.vx *= 0.82; ev.push({ e: 'skip', x: P.x }); }
+      else ev.push({ e: 'splash', x: P.x });
+      break;
+    }
     if (P.y > FLOOR) { S.dead = true; release('crash'); ev.push({ e: 'crash' }); }
     else if (P.x >= X_END) { S.done = true; release('finish'); ev.push({ e: 'finish', time: Math.round(S.t * 100) / 100 }); }
     else if (S.frame >= MAX_FRAMES) { S.dead = true; release('timeout'); ev.push({ e: 'crash', timeout: true }); }
