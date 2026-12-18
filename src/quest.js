@@ -362,6 +362,7 @@ async function licenseRound() {
       }
       if (open.some((x) => x.status === 'sending' || x.status === 'failed')) { u.hold = 'admin'; save(); continue; } // never resend blindly
       let ok = null; try { ok = verifier ? await verifier(u.id) : null; } catch { ok = null; }
+      if (ok === null && u.handVerified) ok = true; // 18.12. (Flo): released by hand while the CorePass key is missing; the farm check below still runs
       if (ok === null) { u.hold = 'waiting_verification'; continue; }
       if (ok === false) { u.hold = 'not_verified'; continue; }
       const f = await farmCheck(u);
@@ -392,6 +393,7 @@ setInterval(() => licenseRound().catch((e) => console.log('[license]', e.message
 export function licenseReview(id, verdict) {
   const u = db.users[id]; if (!u) throw new Error('unknown id');
   if (verdict === 'approve') u.review = 'approved'; else if (verdict === 'block') u.review = 'blocked'; else if (verdict === 'recheck') { delete u.farm; delete u.review; }
+  else if (verdict === 'release') u.handVerified = new Date().toISOString();
   else if (verdict === 'resolved') { for (const it of u.pay || []) if (it.status === 'sending' || it.status === 'failed') it.status = 'pending'; } // admin checked the chain: nothing went out
   else throw new Error('unknown verdict');
   delete u.hold; save(); licenseRound().catch(() => {});
