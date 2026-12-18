@@ -2,7 +2,7 @@
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
 export const CORE_V = 18;
-export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
+export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90, TIME_CAP = 100, HARD_FRAMES = 120 * 180;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
 // taps in a row overheat the hook: three are free, every further one jams it a bit longer (0.25 s up to 0.9 s). A real swing cools it down.
@@ -52,6 +52,8 @@ export const RULES17_FROM = '2026-12-19';
 // above pulled you down through it. Now: from below you are pushed down (as before), from the side you bounce back off it,
 // and on top you can land and slide along it.
 export const RULES18_FROM = '2026-12-20', CEIL_H = 400;
+// Also rules 18: a run ends at 100 s on the clock (not after 90 s of flight), so gems and stars that take time off also buy time.
+// HARD_FRAMES is only a safety net for the replay.
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 /** Stars (big ⭐ gems) on a course: what a Star Run can reach at most. */
@@ -245,7 +247,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     }
     if (P.y > FLOOR) { S.dead = true; release('crash'); ev.push({ e: 'crash' }); }
     else if (P.x >= X_END) { S.done = true; release('finish'); ev.push({ e: 'finish', time: Math.round(S.t * 100) / 100 }); }
-    else if (S.frame >= MAX_FRAMES) { S.dead = true; release('timeout'); ev.push({ e: 'crash', timeout: true }); }
+    else if (course.rules >= 18 ? S.t >= TIME_CAP || S.frame >= HARD_FRAMES : S.frame >= MAX_FRAMES) { S.dead = true; release('timeout'); ev.push({ e: 'crash', timeout: true }); }
   }
   function physics() {
     const P = S.P;
@@ -308,7 +310,7 @@ export function replay(course, opts, inputs) {
   const sim = createSim(course, opts); const S = sim.S; let k = 0, guard = 0;
   if (!Array.isArray(inputs) || inputs.length > 4000) return { ok: false, error: 'bad inputs' };
   for (let i = 1; i < inputs.length; i++) if (!(inputs[i][0] >= inputs[i - 1][0])) return { ok: false, error: 'bad order' };
-  while (!S.done && !S.dead && guard++ < MAX_FRAMES + 10) {
+  while (!S.done && !S.dead && guard++ < HARD_FRAMES + 10) {
     while (k < inputs.length && inputs[k][0] === S.frame) { inputs[k][1] ? sim.press() : sim.unpress(); k++; }
     sim.step();
     if (!S.running && (k >= inputs.length || inputs[k][0] !== S.frame)) break; // never started: nothing more can happen
