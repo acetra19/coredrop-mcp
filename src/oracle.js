@@ -1355,6 +1355,7 @@ export async function handleOracle(req, res, url) {
         if (db.markets.some((m) => m.id === id)) throw new Error('id exists');
         if (!['yesno', 'number'].includes(b.type) || !b.question || !Date.parse(b.closesAt) || !Date.parse(b.resolvesAt)) throw new Error('type, question, closesAt, resolvesAt required');
         let resolver = { kind: 'manual' };
+        if (b.watch?.channel && b.watch?.title) { new RegExp(b.watch.title, 'i'); resolver = { kind: 'manual', watch: { channel: String(b.watch.channel), title: String(b.watch.title) } }; } // closes when a matching video appears
         if (b.kind === 'duel_xcb_ctn') { const bx = await live('xcb'), bc = await live('ctn'); if (!bx || !bc) throw new Error('no live prices'); resolver = { kind: 'duel_xcb_ctn', bx, bc }; }
         const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').replace(/\{bx\}/g, '$' + resolver.bx).replace(/\{bc\}/g, '$' + resolver.bc).slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver, ...(b.cat ? { cat: String(b.cat).slice(0, 20) } : {}), status: 'open', createdAt: new Date().toISOString() };
         db.markets.push(m); save(); json(res, 200, { ok: true, market: pub(m) }); return true;
