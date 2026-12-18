@@ -1,7 +1,7 @@
 // dOckie Hook: course + deterministic physics, shared by the browser game and the server.
 // The server replays every submitted run from its inputs, so only + - * / and Math.sqrt are used in the
 // physics (bit-identical in every JS engine) and nothing random happens inside step().
-export const CORE_V = 16;
+export const CORE_V = 17;
 export const DT = 1 / 120, G = 1900, FLOOR = 860, X_END = 24000, MAX_FRAMES = 120 * 90;
 
 // Rules 4 (from 17 Dec 2026): mashing no longer pays. The lift on release grows with the swing (none for a tap), and
@@ -43,6 +43,11 @@ export function orbAt(orb, frame) {
 // Rules 16 also brings the floor to life, different every day: trampolines bounce you back up, and over water you skip
 // like a flat stone if you are fast enough (and lose a bit of speed), too slow and you sink.
 export const SKIP_MIN = 650;
+// Rules 17 (also from 19 Dec 2026): each day draws a light mix of extras, never all at once:
+// wind (a gentle push from behind or ahead), a full or empty day (more strong or more breaking blocks),
+// low ceilings over some stretches (bump your head and you are pushed back down, no crash), and the shape of the course
+// (waves, a climb in the middle, or low and flat).
+export const RULES17_FROM = '2026-12-19';
 export const freeTaps = (rules) => (rules >= 9 ? 5 : rules >= 8 ? 4 : FREE_TAPS);
 
 export function rng(seed) {
@@ -66,13 +71,33 @@ export function buildCourse(day, blocks) {
     const s = blocks.map((b) => b.tx).sort((a, b) => a - b); lo = s[0]; hi = Math.max(lo + 1, s[Math.floor(s.length * 0.88)]);
     pWeak = Math.min(1, (0.2 * s.length) / s.filter((v) => v === lo).length);
   }
+  // rules 17: the mix of the day, from its own generator so the base course draws the same numbers
+  const mods = { wind: 0, blocks: 'normal', shape: 'normal' };
+  if (day >= RULES17_FROM) {
+    const M = rng('hook-mix-' + day), pick = [];
+    if (M() < 0.45) pick.push('wind'); if (M() < 0.4) pick.push('blocks'); if (M() < 0.35) pick.push('ceil'); if (M() < 0.45) pick.push('shape');
+    if (!pick.length) pick.push(['wind', 'blocks', 'ceil', 'shape'][Math.floor(M() * 4)]);
+    while (pick.length > 2) pick.splice(Math.floor(M() * pick.length), 1); // at most two extras a day
+    const w = M(), b = M(), sh = M();
+    if (pick.includes('wind')) mods.wind = w < 0.6 ? Math.round(40 + w * 80) : -Math.round(30 + (w - 0.6) * 100); // tailwind more often than headwind
+    if (pick.includes('blocks')) mods.blocks = b < 0.5 ? 'full' : 'empty';
+    if (pick.includes('shape')) mods.shape = sh < 0.4 ? 'waves' : sh < 0.7 ? 'climb' : 'low';
+    mods.ceil = pick.includes('ceil');
+  }
+  const shapeY = (xx) => {
+    if (mods.shape === 'waves') { const ph = (xx % 4800) / 4800, t = ph < 0.5 ? ph * 2 : 2 - ph * 2; return Math.round((t * t * (3 - 2 * t) - 0.5) * 220); }
+    if (mods.shape === 'climb') { const u = xx / X_END, t = u < 0.5 ? u * 2 : 2 - u * 2; return -Math.round(t * t * (3 - 2 * t) * 150); }
+    if (mods.shape === 'low') return 110;
+    return 0;
+  };
   while (x < X_END - 200) {
     let tx, b;
     if (blocks && blocks.length) { const B = blocks[i % blocks.length]; tx = B.tx; b = B.blk; }
     else { tx = Math.floor(R() < 0.18 ? R() * 3 : R() < 0.2 ? 60 + R() * 80 : 6 + R() * 40); b = blk += 7 + Math.floor(R() * 9); }
     const coin = R();
-    const type = anchors.length < 2 ? 'normal' : tx <= lo && coin < pWeak ? 'weak' : tx >= hi ? 'strong' : 'normal';
-    const y = anchors.length === 0 ? firstY : Math.round(180 + R() * 280 - (R() < 0.25 ? 110 : 0));
+    let type = anchors.length < 2 ? 'normal' : tx <= lo && coin < pWeak ? 'weak' : tx >= hi ? 'strong' : 'normal';
+    if (anchors.length >= 2 && type === 'normal' && mods.blocks !== 'normal' && ((coin * 7919) % 1) < 0.22) type = mods.blocks === 'full' ? 'strong' : 'weak'; // full/empty day
+    const y0 = anchors.length === 0 ? firstY : Math.round(180 + R() * 280 - (R() < 0.25 ? 110 : 0)), y = anchors.length < 2 ? y0 : Math.max(70, Math.min(600, y0 + shapeY(x)));
     anchors.push({ x: Math.round(x), y, type, tx, blk: b });
     if (R() < 0.5) ores.push({ x: Math.round(x + 90 + R() * 80), y: Math.round(y + 120 + R() * 160) });
     x += 230 + R() * 140; i++;
@@ -105,8 +130,23 @@ export function buildCourse(day, blocks) {
     const seg = (X_END - 3400) / Math.max(1, want.length);
     want.forEach((kind, k) => { const w = kind === 'tramp' ? 200 : Math.round(320 + F() * 260); floor.push({ kind, x: Math.round(2200 + k * seg + F() * (seg - w - 100)), w }); });
   }
+  // rules 17: low ceilings over two or three stretches, well above the anchors there
+  const ceil = [];
+  if (mods.ceil) {
+    const C = rng('hook-ceil-' + day), n = 2 + Math.floor(C() * 2), seg = (X_END - 4000) / n;
+    for (let k = 0; k < n; k++) {
+      const cx = Math.round(2600 + k * seg + C() * (seg - 2200)), cw = Math.round(1100 + C() * 700);
+      let top = 9999; for (const a of anchors) if (a.x > cx - 200 && a.x < cx + cw + 200) top = Math.min(top, a.y);
+      if (top < 9999) ceil.push({ x: cx, w: cw, y: Math.max(-60, top - 190) });
+    }
+    // nothing waits above a ceiling: drop gems and rings there, keep the orb below it
+    const under = (o) => ceil.find((c) => o.x > c.x - 40 && o.x < c.x + c.w + 40);
+    for (let k = ores.length - 1; k >= 0; k--) { const c = under(ores[k]); if (c && ores[k].y < c.y + 50) ores.splice(k, 1); }
+    for (let k = rings.length - 1; k >= 0; k--) { const c = under(rings[k]); if (c && rings[k].y < c.y + 60) rings.splice(k, 1); }
+    const oc = orb && under(orb); if (oc && orb.y0 - orb.amp < oc.y + 60) orb.amp = Math.max(80, orb.y0 - (oc.y + 60));
+  }
   for (let k = 0; k < 9; k++) gas.push({ x: Math.round(1800 + k * 2400 + R() * 700), w: Math.round(260 + R() * 160) });
-  return { day, rules: day >= RULES16_FROM ? 16 : day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings, orb, floor };
+  return { day, rules: day >= RULES17_FROM ? 17 : day >= RULES16_FROM ? 16 : day >= RULES15_FROM ? 15 : day >= RULES14_FROM ? 14 : day >= RULES13_FROM ? 13 : day >= RULES12_FROM ? 12 : day >= RULES11_FROM ? 11 : day >= RULES10_FROM ? 10 : day >= RULES9_FROM ? 9 : day >= RULES8_FROM ? 8 : day >= RULES7_FROM ? 7 : day >= RULES6_FROM ? 6 : day >= RULES5_FROM ? 5 : day >= RULES_FROM ? 4 : 2, real: !!(blocks && blocks.length), start, anchors, ores, gas, rings, orb, floor, ...(day >= RULES17_FROM ? { wind: mods.wind, blocks: mods.blocks, shape: mods.shape, ceil } : {}) };
 }
 
 const len = (x, y) => Math.sqrt(x * x + y * y);
@@ -177,6 +217,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
       if (!o.got) { const q = orbAt(o, S.frame); if (Math.abs(q.x - P.x) < 54 && Math.abs(q.y - P.y) < 54) { o.got = true; o.second = S.frame + ORB_2ND; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: q.x, y: q.y, n: 1 }); } }
       else if (o.second && S.frame >= o.second) { o.second = 0; P.vx = Math.min(1600, P.vx + 420); P.vy = Math.min(P.vy, 0) - 160; ev.push({ e: 'orb', x: P.x, y: P.y, n: 2 }); }
     }
+    if (course.ceil) for (const c of course.ceil) if (P.x > c.x && P.x < c.x + c.w && P.y < c.y + 18) { P.y = c.y + 18; if (P.vy < 0) { P.vy = -P.vy * 0.3; ev.push({ e: 'ceil', x: P.x, y: c.y }); } break; }
     if (P.y > FLOOR && P.vy > 0 && course.floor) for (const f of course.floor) {
       if (P.x < f.x || P.x > f.x + f.w) continue;
       if (f.kind === 'tramp') { P.y = FLOOR; P.vy = -Math.max(1000, P.vy * 0.9); if (S.hook) release('bounce'); ev.push({ e: 'bounce', x: P.x }); }
@@ -193,6 +234,7 @@ export function createSim(course, { ghost = null, echoes = [] } = {}) {
     if (!S.running || S.done || S.dead) return;
     S.t += DT; S.frame++;
     P.vy += G * DT;
+    if (course.wind) P.vx += course.wind * DT;
     const gasUp = course.rules >= 14 ? 600 : course.rules >= 12 ? 2300 : 300;
     for (const z of S.gas) if (P.x > z.x && P.x < z.x + z.w) { P.vx -= 900 * DT; P.vy -= gasUp * DT; }
     if (S.hook) {
