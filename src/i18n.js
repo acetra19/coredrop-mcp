@@ -1,8 +1,9 @@
-// German and Japanese for the generated CalloutCore texts (questions, details, bot reasons).
+// German, Japanese and (via i18n-zh.js) Chinese for the generated CalloutCore texts (questions, details, bot reasons).
 // Rule based on purpose: the texts come from a fixed set of templates, so fixed patterns translate them exactly,
 // for free and also for questions that already exist. Anything a rule does not know stays English.
 import { FUN_Q, FUN_S } from './fun.js';
-export const LANGS = ['en', 'de', 'ja'];
+import { zh } from './i18n-zh.js';
+export const LANGS = ['en', 'de', 'ja', 'zh'];
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MON3 = MONTHS.map((m) => m.slice(0, 3));
@@ -10,23 +11,24 @@ const DE_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli',
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const DE_DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const JA_DAYS = ['月', '火', '水', '木', '金', '土', '日'];
+const ZH_DAYS = ['一', '二', '三', '四', '五', '六', '日'];
 const mi = (name) => { const i = MONTHS.indexOf(name); return i >= 0 ? i : MON3.indexOf(name); };
 
-/** A date phrase as the English templates write it → { de, ja, kind } (kind: day | eom | full | ny | settle | other). */
+/** A date phrase as the English templates write it → { de, ja, zh, kind } (kind: day | eom | full | ny | settle | other). */
 function date(d) {
   let m;
   if ((m = d.match(/^(\w+day) (\d+) (\w+), (\d\d:\d\d)$/)) && DAYS.includes(m[1]) && mi(m[3]) >= 0) {
     const i = mi(m[3]), w = DAYS.indexOf(m[1]);
-    return { kind: 'day', de: `${DE_DAYS[w]}, ${m[2]}. ${DE_MONTHS[i]}, ${m[4]}`, ja: `${i + 1}月${m[2]}日(${JA_DAYS[w]}) ${m[4]}` };
+    return { kind: 'day', de: `${DE_DAYS[w]}, ${m[2]}. ${DE_MONTHS[i]}, ${m[4]}`, ja: `${i + 1}月${m[2]}日(${JA_DAYS[w]}) ${m[4]}`, zh: `${i + 1}月${m[2]}日（周${ZH_DAYS[w]}）${m[4]}` };
   }
-  if ((m = d.match(/^the end of (\w+) (\d{4})$/)) && mi(m[1]) >= 0) return { kind: 'eom', de: `Ende ${DE_MONTHS[mi(m[1])]} ${m[2]}`, ja: `${m[2]}年${mi(m[1]) + 1}月末` };
-  if ((m = d.match(/^(\d+) (\w+) (\d{4})$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日` };
-  if ((m = d.match(/^(\d+) (\w+) (\d{4}), (\d\d:\d\d) CET$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}, ${m[4]} Uhr`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日 ${m[4]} (CET)` };
-  if ((m = d.match(/^(\d+) (\w+)$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]}`, ja: `${mi(m[2]) + 1}月${m[1]}日` };
-  if (d === 'DATE') return { kind: 'full', de: 'DATE', ja: 'DATE' }; // template examples
-  if (d === 'New Year') return { kind: 'ny', de: 'Neujahr', ja: '年明け' };
-  if (d === 'the settle time') return { kind: 'settle', de: 'dem Auflösezeitpunkt', ja: '確定時刻' };
-  if (d === 'the last day of the month, 20:00 CET') return { kind: 'other', de: 'dem letzten Tag des Monats, 20:00 Uhr', ja: '月末日 20:00 (CET)' };
+  if ((m = d.match(/^the end of (\w+) (\d{4})$/)) && mi(m[1]) >= 0) return { kind: 'eom', de: `Ende ${DE_MONTHS[mi(m[1])]} ${m[2]}`, ja: `${m[2]}年${mi(m[1]) + 1}月末`, zh: `${m[2]}年${mi(m[1]) + 1}月底` };
+  if ((m = d.match(/^(\d+) (\w+) (\d{4})$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日`, zh: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日` };
+  if ((m = d.match(/^(\d+) (\w+) (\d{4}), (\d\d:\d\d) CET$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]} ${m[3]}, ${m[4]} Uhr`, ja: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日 ${m[4]} (CET)`, zh: `${m[3]}年${mi(m[2]) + 1}月${m[1]}日 ${m[4]}（CET）` };
+  if ((m = d.match(/^(\d+) (\w+)$/)) && mi(m[2]) >= 0) return { kind: 'full', de: `${m[1]}. ${DE_MONTHS[mi(m[2])]}`, ja: `${mi(m[2]) + 1}月${m[1]}日`, zh: `${mi(m[2]) + 1}月${m[1]}日` };
+  if (d === 'DATE') return { kind: 'full', de: 'DATE', ja: 'DATE', zh: 'DATE' }; // template examples
+  if (d === 'New Year') return { kind: 'ny', de: 'Neujahr', ja: '年明け', zh: '新年' };
+  if (d === 'the settle time') return { kind: 'settle', de: 'dem Auflösezeitpunkt', ja: '確定時刻', zh: '结算时刻' };
+  if (d === 'the last day of the month, 20:00 CET') return { kind: 'other', de: 'dem letzten Tag des Monats, 20:00 Uhr', ja: '月末日 20:00 (CET)', zh: '当月最后一天 20:00（CET）' };
   return null;
 }
 /** German preposition + date. */
@@ -266,6 +268,7 @@ function error(text, lang) {
 
 /** kind: 'q' (question) | 'd' (detail) | 'w' (bot reason) | 'e' (error) */
 export function tr(text, lang, kind) {
+  if (text && lang === 'zh') { try { return zh(String(text), kind, date); } catch { return text; } }
   if (!text || (lang !== 'de' && lang !== 'ja')) return text;
   try { return kind === 'q' ? question(text, lang) : kind === 'd' ? details(text, lang) : kind === 'e' ? error(text, lang) : why(text, lang); } catch { return text; }
 }

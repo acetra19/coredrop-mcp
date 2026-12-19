@@ -600,8 +600,22 @@ const TG = {
     missions: 'すべて達成で今月の<b>ボーナス+{b}ポイント</b>。',
     open_for_you: '🗳 <b>あなた向けの受付中の質問</b>', open_all: '🗳 <b>受付中</b>', all_called: '✨ 受付中の質問はすべて予想済みです。すごい!', help: 'コマンド:/open、/me、/settings、/stop',
   },
+  zh: {
+    pref_results: '问题结算时的结果', pref_payouts: '奖金发放', pref_remind: '你未预测的问题截止前 3 小时提醒', lang_btn: '🌐 语言：中文',
+    yes: 'YES', no: 'NO', points: '分', won: '💰 <b>你赢得了 {a} $DOCKIE</b>，CalloutCore {m} 赛季第 {p} 名。奖金已在你的 Core 钱包中。', see_tx: '查看转账',
+    settled: '🎯 <b>已结算</b>', this_month: '本月：<b>{n}</b> 分', open_app: '打开 CalloutCore', closing: '⏳ <b>即将截止</b>，这些你还没有预测：',
+    not_linked: '尚未连接。请打开 CalloutCore，登录后点击 🔔 Telegram。', settings: '⚙️ <b>要给你发送什么？</b>点击切换。',
+    hello: '👋 这是 CalloutCore Bot。要在这里接收结果，请打开 CalloutCore，用 CorePass 登录，然后点击 <b>🔔 Telegram</b>。',
+    linked: '✅ <b>已连接到 {n}。</b>\n你将收到预测结果、奖金发放和问题截止前的提醒。更改用 /settings，解除用 /stop。',
+    unlinked: '👋 已解除连接，不会再发送消息。你可以随时在 CalloutCore 上重新连接。',
+    me: '📊 <b>{n}</b>\n本月：<b>{m}</b> 分{pl}\n总计：{p} 分 · {s} 个已结算 · 🔥 连续 {d} 天\n{e}', place: ' · 第 {p} 名', qualify: '🎁 你已符合本月奖金条件。', need: '🎁 再有 {n} 个已结算的预测即可参与奖金分配。',
+    ref_paid: '🎁 <b>邀请奖励 {a} $DOCKIE！</b>{n} 已完成 100 次预测。奖励已在你的 Core 钱包中。',
+    pref_daily: '当天还没预测时的晚间提醒', streak_end: '🔥 <b>你连续 {n} 天的记录将在午夜结束。</b>今天预测一次即可保持。', daily_wait: '🗓 <b>你的每日任务在等你。</b>',
+    missions: '全部完成：本月<b>奖励积分 +{b}</b>。',
+    open_for_you: '🗳 <b>等你预测</b>', open_all: '🗳 <b>进行中</b>', all_called: '✨ 你已预测完所有进行中的问题。真棒！', help: '命令：/open、/me、/settings、/stop',
+  },
 };
-const TG_LANGS = ['en', 'de', 'ja'];
+const TG_LANGS = ['en', 'de', 'ja', 'zh'];
 const pickLang = (l) => { const x = String(l || '').slice(0, 2).toLowerCase(); return TG_LANGS.includes(x) ? x : 'en'; };
 const tgL = (uid, fallback) => pickLang(tgDb().users[uid]?.lang || fallback);
 const tt = (lang, k, v) => { let r = TG[lang]?.[k] ?? TG.en[k]; if (v) r = r.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? ''); return r; };
@@ -1027,7 +1041,7 @@ export function openQuestions() {
 }
 
 // ---------- http ----------
-// ?lang=de|ja: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
+// ?lang=de|ja|zh: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
 const I18N_KEYS = { question: 'q', detail: 'd', why: 'w', example: 'q', error: 'e' };
 function translated(v, lang, depth = 0) {
   if (depth > 8 || v === null || typeof v !== 'object') return v;
