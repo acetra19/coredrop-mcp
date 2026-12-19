@@ -204,6 +204,7 @@ const TXT = {
   de: { star: '⭐ <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Star-Run am {p}!</b> Sie sind schon in deiner Core-Wallet.', day: '🪝 <b>{a} $DOCKIE für Platz {n} bei dOckie Hook am {p}!</b> Sie sind schon in deiner Core-Wallet.', month: '🪝 <b>{a} $DOCKIE für Platz {n} im dOckie-Hook-Monat {p}!</b> Sie sind schon in deiner Core-Wallet.' },
   ja: { star: '⭐ <b>{p}のdOckie Hook Star Runで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', day: '🪝 <b>{p}のdOckie Hookで{n}位、{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。', month: '🪝 <b>dOckie Hook {p}月間{n}位で{a} $DOCKIE!</b> すでにあなたのCoreウォレットに届いています。' },
   zh: { star: '⭐ <b>{p} dOckie Hook Star Run 第 {n} 名，获得 {a} $DOCKIE！</b>奖金已在你的 Core 钱包中。', day: '🪝 <b>{p} dOckie Hook 第 {n} 名，获得 {a} $DOCKIE！</b>奖金已在你的 Core 钱包中。', month: '🪝 <b>dOckie Hook {p} 月度第 {n} 名，获得 {a} $DOCKIE！</b>奖金已在你的 Core 钱包中。' },
+  nl: { star: '⭐ <b>{a} $DOCKIE voor plek {n} in de dOckie Hook Star Run op {p}!</b> Het staat al in je Core-wallet.', day: '🪝 <b>{a} $DOCKIE voor plek {n} in dOckie Hook op {p}!</b> Het staat al in je Core-wallet.', month: '🪝 <b>{a} $DOCKIE voor plek {n} in de dOckie Hook-maand {p}!</b> Het staat al in je Core-wallet.' },
 };
 async function payRound() {
   if (payBusy) return; payBusy = true;

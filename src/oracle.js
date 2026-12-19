@@ -614,8 +614,22 @@ const TG = {
     missions: '全部完成：本月<b>奖励积分 +{b}</b>。',
     open_for_you: '🗳 <b>等你预测</b>', open_all: '🗳 <b>进行中</b>', all_called: '✨ 你已预测完所有进行中的问题。真棒！', help: '命令：/open、/me、/settings、/stop',
   },
+  nl: {
+    pref_results: 'Uitslagen zodra een vraag is afgerond', pref_payouts: 'Prijsuitbetalingen', pref_remind: 'Herinnering 3 uur voordat een vraag sluit die je nog niet hebt voorspeld', lang_btn: '🌐 Taal: Nederlands',
+    yes: 'JA', no: 'NEE', points: 'punten', won: '💰 <b>Je hebt {a} $DOCKIE gewonnen</b> in het CalloutCore-seizoen {m} (plek {p}). Het staat al in je Core-wallet.', see_tx: 'Overboeking bekijken',
+    settled: '🎯 <b>Afgerond</b>', this_month: 'Deze maand: <b>{n}</b> punten', open_app: 'CalloutCore openen', closing: '⏳ <b>Sluit binnenkort</b>, deze heb je nog niet voorspeld:',
+    not_linked: 'Nog niet gekoppeld. Open CalloutCore, log in en tik op 🔔 Telegram.', settings: '⚙️ <b>Wat moet ik je sturen?</b> Tik om te wisselen.',
+    hello: '👋 Dit is de CalloutCore-bot. Wil je je uitslagen hier ontvangen? Open CalloutCore, log in met CorePass en tik op <b>🔔 Telegram</b>.',
+    linked: '✅ <b>Gekoppeld aan {n}.</b>\nJe krijgt je uitslagen, prijsuitbetalingen en een herinnering voordat vragen sluiten. /settings om te wijzigen, /stop om te ontkoppelen.',
+    unlinked: '👋 Ontkoppeld. Geen berichten meer. Je kunt je op CalloutCore altijd opnieuw koppelen.',
+    me: '📊 <b>{n}</b>\nDeze maand: <b>{m}</b> punten{pl}\nTotaal: {p} punten · {s} afgerond · 🔥 {d} dagen op rij\n{e}', place: ' · plek {p}', qualify: '🎁 Je bent gekwalificeerd voor de prijs van deze maand.', need: '🎁 Nog {n} afgeronde voorspellingen om je voor de prijs te kwalificeren.',
+    ref_paid: '🎁 <b>{a} $DOCKIE voor je uitnodiging!</b> {n} heeft 100 voorspellingen gedaan. Het staat al in je Core-wallet.',
+    pref_daily: 'Herinnering in de avond als je vandaag nog niet hebt gespeeld', streak_end: '🔥 <b>Je reeks van {n} dagen eindigt om middernacht.</b> Eén voorspelling vandaag houdt hem in leven.', daily_wait: '🗓 <b>Je dagelijkse missies wachten.</b>',
+    missions: 'Alles gehaald: <b>+{b} bonuspunten</b> voor deze maand.',
+    open_for_you: '🗳 <b>Open voor jou</b>', open_all: '🗳 <b>Open</b>', all_called: '✨ Je hebt alles voorspeld wat open staat. Mooi.', help: "Commando's: /open, /me, /settings, /stop",
+  },
 };
-const TG_LANGS = ['en', 'de', 'ja', 'zh'];
+const TG_LANGS = ['en', 'de', 'ja', 'zh', 'nl'];
 const pickLang = (l) => { const x = String(l || '').slice(0, 2).toLowerCase(); return TG_LANGS.includes(x) ? x : 'en'; };
 const tgL = (uid, fallback) => pickLang(tgDb().users[uid]?.lang || fallback);
 const tt = (lang, k, v) => { let r = TG[lang]?.[k] ?? TG.en[k]; if (v) r = r.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? ''); return r; };
@@ -1041,7 +1055,7 @@ export function openQuestions() {
 }
 
 // ---------- http ----------
-// ?lang=de|ja|zh: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
+// ?lang=de|ja|zh|nl: generated texts (question, detail, bot reason) come back translated, anything else stays as is.
 const I18N_KEYS = { question: 'q', detail: 'd', why: 'w', example: 'q', error: 'e' };
 function translated(v, lang, depth = 0) {
   if (depth > 8 || v === null || typeof v !== 'object') return v;

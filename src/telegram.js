@@ -46,11 +46,13 @@ const COMMANDS = {
   de: [{ command: 'open', description: 'Offene Fragen, die du noch nicht getippt hast' }, { command: 'me', description: 'Deine Punkte, Platz und Serie' }, { command: 'settings', description: 'Benachrichtigungen und Sprache' }, { command: 'stop', description: 'Trennen und keine Nachrichten mehr' }],
   ja: [{ command: 'open', description: 'まだ予想していない受付中の質問' }, { command: 'me', description: 'ポイント・順位・連続記録' }, { command: 'settings', description: '通知の設定と言語' }, { command: 'stop', description: '連携を解除して通知を停止' }],
   zh: [{ command: 'open', description: '你还没有预测的进行中问题' }, { command: 'me', description: '你的积分、排名和连续天数' }, { command: 'settings', description: '通知设置和语言' }, { command: 'stop', description: '解除连接并停止所有消息' }],
+  nl: [{ command: 'open', description: 'Open vragen die je nog niet hebt voorspeld' }, { command: 'me', description: 'Je punten, plek en reeks' }, { command: 'settings', description: 'Meldingen en taal' }, { command: 'stop', description: 'Ontkoppelen en geen berichten meer' }],
 };
 const DESCRIPTIONS = {
   de: ['CalloutCore: Ergebnisse, Auszahlungen und Erinnerungen für deine Tipps auf Core.', 'Der CalloutCore-Bot schickt dir deine Ergebnisse, Preisauszahlungen und eine Erinnerung, bevor Fragen schließen. Verbinden: callout.coredrop.fun öffnen, mit CorePass anmelden und auf 🔔 Telegram tippen.'],
   ja: ['CalloutCore:Coreでのあなたの予想の結果・賞金・リマインダー。', 'CalloutCore Botは予想の結果、賞金の支払い、締切前のリマインダーを送ります。連携するには callout.coredrop.fun を開き、CorePassでログインして🔔 Telegramをタップしてください。'],
   zh: ['CalloutCore：你在 Core 上的预测结果、奖金和提醒。', 'CalloutCore Bot 会向你发送预测结果、奖金发放和问题截止前的提醒。连接方法：打开 callout.coredrop.fun，用 CorePass 登录，然后点击 🔔 Telegram。'],
+  nl: ['CalloutCore: uitslagen, uitbetalingen en herinneringen voor je voorspellingen op Core.', 'De CalloutCore-bot stuurt je uitslagen, prijsuitbetalingen en een herinnering voordat vragen sluiten. Koppelen: open callout.coredrop.fun, log in met CorePass en tik op 🔔 Telegram.'],
 };
 
 export async function startBot(handlers) {
