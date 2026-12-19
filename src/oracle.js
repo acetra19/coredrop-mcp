@@ -51,6 +51,9 @@ const SEED = [
     detail: 'YES if block 20,290,000 is mined before 1 January 2027, 00:00 CET (Berlin), read straight from the chain. One block takes about 7.3 seconds, so it is close.', closesAt: '2026-12-27T22:59:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_by', n: 20290000 } },
   { id: 'fun-nye-parity', type: 'yesno', question: 'New Year coin flip: will the first Core block of 2027 have an even number?',
     detail: 'The first block mined at or after 1 January 2027, 00:00 CET (Berlin). YES if its number is even. Pure luck, so 50 % is the honest call.', closesAt: '2026-12-31T22:00:00Z', resolvesAt: '2026-12-31T23:00:00Z', resolver: { kind: 'block_parity' } },
+  // 19.12. (Flo): ARAX (ARAT) filed its 2024 10-K in June 2026 and announced the 2025 one for "six to eight weeks" later; not on EDGAR yet (CIK 1566243)
+  { id: 'arax-10k-2025', cat: 'Core', type: 'yesno', question: 'Will ARAX file its 2025 annual report (10-K) with the SEC before the end of 2026?',
+    detail: 'ARAX Holdings (ARAT) is the listed company behind Core. YES if its Form 10-K for the fiscal year ended 31 October 2025 shows a filing date of 31 December 2026 or earlier on SEC EDGAR. Quarterly reports, late-filing notices and announcements do not count. Resolved by hand by the CalloutCore team, based on SEC EDGAR.', closesAt: '2026-12-29T22:59:00Z', resolvesAt: '2026-12-31T22:59:00Z', resolver: { kind: 'manual' } },
   // 19.12. (Flo): predictions for the end of 2027
   ...((c) => [
     { id: 'y27-xcb-10c', type: 'yesno', question: 'End of year: will 1 XCB cost at least $0.1 on 31 December 2027?', detail: 'XCB price on Ping (the exchange where XCB and CTN trade), median of the last hour before the settle time. Today: $0.02895.', ...c, resolver: { kind: 'xcb_price_at_least', n: 0.1 } },
