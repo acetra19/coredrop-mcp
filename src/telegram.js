@@ -13,6 +13,7 @@ async function call(method, body) {
   return j.result;
 }
 
+export const tgCall = (method, body) => call(method, body);
 const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 export { esc as tgEsc };
 

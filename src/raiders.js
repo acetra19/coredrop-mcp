@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { authUser, xCode, xOwner, xOf, farmOf } from './quest.js';
 import { sendDockie, receipt, balances, payoutEnabled } from './payout.js';
 import { adminOk } from './wall.js';
-import { sendAnim, tgEsc } from './telegram.js';
+import { sendAnim, tgEsc, tgCall, tgEnabled } from './telegram.js';
 
 // ---------- Telegram channel: every counted raid is pushed for support (RAIDERS_CHANNEL = @name or -100… id) ----------
 const GIF = (n) => `https://dockie.coredrop.fun/raiders/gif/${n}.mp4`;
@@ -280,6 +280,15 @@ export async function handleRaiders(req, res, url) {
     if (!u) { json(res, 401, { error: 'Log in with CorePass first.' }); return true; }
     if (p === '/raiders/api/me') { const s = state(raider(u.id)); s.code = xCode(u.id); s.licenseX = xOf(u.id)?.handle || null; json(res, 200, s); return true; }
     if (req.method !== 'POST') { json(res, 405, { error: 'POST only' }); return true; }
+    // Telegram channel is private: only people logged in with CorePass get a one-time invite link (bot protection)
+    if (p === '/raiders/api/telegram') {
+      if (!tgEnabled() || !process.env.RAIDERS_CHANNEL) { json(res, 503, { error: 'Telegram is not available right now.' }); return true; }
+      const day = dayKey(); const L = ((db.tg ||= {})[u.id] ||= {});
+      if ((L[day] || 0) >= 3) { json(res, 429, { error: 'You already got 3 invite links today. Use the last one or try tomorrow.' }); return true; }
+      const r = await tgCall('createChatInviteLink', { chat_id: process.env.RAIDERS_CHANNEL, name: 'core ' + u.id.slice(0, 6) + '…' + u.id.slice(-4), member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 15 * 60 });
+      L[day] = (L[day] || 0) + 1; save();
+      json(res, 200, { link: r.invite_link, expiresInMinutes: 15 }); return true;
+    }
     if (inflight.has(u.id)) { json(res, 429, { error: 'One moment, the last action is still running.' }); return true; }
     inflight.add(u.id);
     try {
