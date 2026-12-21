@@ -163,7 +163,8 @@ async function raid(r, link) {
   if (at < Date.parse(r.joinedAt) - 60_000) throw new Error('Only posts made after you joined count.');
   const text = String(t.text || '').toLowerCase();
   if (!text.includes(TAG)) throw new Error('Your post must contain #CoreRaiders.');
-  if (t.replying_to && String(t.replying_to).toLowerCase() !== r.handle) throw new Error('Replies under other people\'s posts do not count. Post on your own timeline, quote, or reply in your own thread.');
+  const fremd = !!t.replying_to && String(t.replying_to).toLowerCase() !== r.handle; // reply under someone else's post: 1 a day (Flo 21.12.)
+  if (fremd && D.raids.some((x) => x.reply)) throw new Error('Only one reply under someone else\'s post counts per day. Post on your own timeline, quote, or reply in your own thread.');
   if (t.reposted_by) throw new Error('Reposts do not count, write your own post.');
   const sh = shingles(t);
   const mine = Object.values(r.days).flatMap((d) => d.raids).slice(-60);
@@ -174,7 +175,7 @@ async function raid(r, link) {
   if (last && Math.abs(at - last) < GAP * 1000) throw new Error(`Leave at least ${GAP / 60} minutes between two raids.`);
   // the first open special of the day this post fulfils
   const sp = specialsOf(day).find((s) => !D.specials[s.id] && s.test(t, r.handle));
-  const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id };
+  const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id, reply: fremd || undefined };
   D.raids.push(rec); if (sp) D.specials[sp.id] = t.id;
   db.posts[t.id] = r.id; save();
   pushRaid(r, rec, D.raids.length);
