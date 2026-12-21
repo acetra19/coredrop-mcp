@@ -57,7 +57,7 @@ const SPECIALS = [
   { id: 'quote', icon: '🔁', test: (t) => !!t.quote, en: 'A quote post (quote a Core or coredrop post)', de: 'Ein Zitat-Post (zitiere einen Core- oder coredrop-Post)', ja: '引用投稿(CoreまたはcoredropのPostを引用)', zh: '引用帖（引用 Core 或 coredrop 的帖子）', nl: 'Een citaatpost (citeer een Core- of coredrop-post)' },
   { id: 'link', icon: '🔗', test: (t) => /coredrop\.fun/i.test(fullText(t)), en: 'A raid with a link to coredrop.fun', de: 'Ein Raid mit Link zu coredrop.fun', ja: 'coredrop.funへのリンク付きレイド', zh: '带 coredrop.fun 链接的突袭', nl: 'Een raid met een link naar coredrop.fun' },
   { id: 'thread', icon: '🧵', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() === h, en: 'Reply to one of your own raids (thread)', de: 'Antworte auf einen deiner eigenen Raids (Thread)', ja: '自分のレイドに返信(スレッド)', zh: '回复你自己的一条突袭（帖子串）', nl: 'Reageer op een van je eigen raids (thread)' },
-  { id: 'long', icon: '📜', test: (t) => words(t).length >= 30, en: 'A long raid: at least 30 words', de: 'Ein langer Raid: mindestens 30 Wörter', ja: '長いレイド:30語以上', zh: '长突袭：至少 30 个词', nl: 'Een lange raid: minstens 30 woorden' },
+  { id: 'long', icon: '📜', test: (t) => words(t).length >= 30 || (CJK.test(bare(t)) && bare(t).length >= 80), en: 'A long raid: at least 30 words', de: 'Ein langer Raid: mindestens 30 Wörter', ja: '長いレイド:30語以上', zh: '长突袭：至少 30 个词', nl: 'Een lange raid: minstens 30 woorden' },
   { id: 'callout', icon: '🎯', test: (t) => /callout/i.test(fullText(t)), en: 'A raid about CalloutCore', de: 'Ein Raid über CalloutCore', ja: 'CalloutCoreについてのレイド', zh: '关于 CalloutCore 的突袭', nl: 'Een raid over CalloutCore' },
   { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook', ja: 'dOckie Hookについてのレイド', zh: '关于 dOckie Hook 的突袭', nl: 'Een raid over dOckie Hook' },
 ];
@@ -95,7 +95,9 @@ async function fetchPost(link) {
 }
 const fullText = (t) => [t.text, ...(t.raw_text?.facets || []).map((f) => f.original || f.replacement || '')].join(' ');
 const words = (t) => String(t.text || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@][\w]+/g, ' ').replace(/CORE-[0-9A-F]{6}/gi, ' ').split(/[^\p{L}\p{N}']+/u).filter((w) => w.length > 1);
-const shingles = (t) => { const w = words(t).map((x) => x.toLowerCase()); const s = new Set(); for (let i = 0; i + 2 < w.length; i++) s.add(w[i] + ' ' + w[i + 1] + ' ' + w[i + 2]); if (w.length < 3) s.add(w.join(' ')); return s; };
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const bare = (t) => String(t.text || '').replace(/https?:\/\/\S+/g, ' ').replace(/[#@$][\w]+/g, ' ').replace(/CORE-[0-9A-F]{6}/gi, ' ').replace(/\s+/g, ' ').trim();
+const shingles = (t) => { if (CJK.test(bare(t))) { const c = bare(t).replace(/[\s\p{P}]/gu, ''); const s = new Set(); for (let i = 0; i + 3 <= c.length; i++) s.add(c.slice(i, i + 3)); if (!s.size && c) s.add(c); return s; } const w = words(t).map((x) => x.toLowerCase()); const s = new Set(); for (let i = 0; i + 2 < w.length; i++) s.add(w[i] + ' ' + w[i + 1] + ' ' + w[i + 2]); if (w.length < 3) s.add(w.join(' ')); return s; };
 const similar = (a, b) => { if (!a.size || !b.size) return 0; let n = 0; for (const x of a) if (b.has(x)) n++; return n / Math.min(a.size, b.size); };
 
 // ---------- state for the page ----------
@@ -163,7 +165,6 @@ async function raid(r, link) {
   if (!text.includes(TAG)) throw new Error('Your post must contain #CoreRaiders.');
   if (t.replying_to && String(t.replying_to).toLowerCase() !== r.handle) throw new Error('Replies under other people\'s posts do not count. Post on your own timeline, quote, or reply in your own thread.');
   if (t.reposted_by) throw new Error('Reposts do not count, write your own post.');
-  if (words(t).length < 8) throw new Error('Write a bit more in your own words: at least 8 words besides hashtags and links.');
   const sh = shingles(t);
   const mine = Object.values(r.days).flatMap((d) => d.raids).slice(-60);
   if (mine.some((x) => similar(sh, new Set(x.sh || [])) >= 0.6)) throw new Error('Too close to one of your earlier raids. Say something new.');
