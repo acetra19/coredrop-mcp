@@ -37,7 +37,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.json');
 export const TAG = '#coreraiders';
 export const PER_DAY = 10;
-const GAP = 600; // seconds between two raids (post times), against bursts
+const GAP = 360; // seconds between two raids (post times), against bursts
 const BUDGET = () => Number(process.env.RAIDERS_BUDGET || 5_000_000);
 const DAILY = () => Number(process.env.RAIDERS_DAILY || 250_000);
 
