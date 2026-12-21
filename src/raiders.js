@@ -267,7 +267,7 @@ export async function handleRaiders(req, res, url) {
   try {
     if (p === '/raiders/api/board') {
       const day = dayKey();
-      const list = Object.values(db.users).map((r) => ({ handle: r.handle, raids: r.days?.[day]?.raids?.length || 0 })).filter((x) => x.raids).sort((a, b) => b.raids - a.raids).slice(0, 30);
+      const list = Object.values(db.users).map((r) => ({ handle: r.handle, raids: r.days?.[day]?.raids?.length || 0 })).sort((a, b) => b.raids - a.raids).slice(0, 40);
       json(res, 200, { day, raiders: Object.keys(db.users).length, today: list, potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0 });
       return true;
     }
