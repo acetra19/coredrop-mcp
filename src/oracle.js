@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 import { authUser, setVerifier, farmOf, sharedConnection } from './quest.js';
 import { adminOk, totalBurned, wallPostCount } from './wall.js';
-import { rpc } from './core.js';
+import { rpc, TOPIC_TRANSFER } from './core.js';
 import { tr as i18n, LANGS } from './i18n.js';
 import { tgEnabled, startBot, send as tgSend, channel as tgChannel, tgEsc, botName } from './telegram.js';
 import { sendDockie, receipt, balances, payoutReady, payoutEnabled } from './payout.js';
@@ -513,7 +513,7 @@ function refMine(id) {
   const mine = Object.entries(R.by).filter(([, e]) => e.ref === id);
   const friends = mine.map(([fid, e]) => ({ name: profileOf(fid).name, calls: Math.min(statsOf(fid, monthKey(new Date().toISOString())).calls, REF.calls()), status: e.status || 'counting', at: e.at })).sort((a, b) => b.calls - a.calls);
   const earned = mine.filter(([, e]) => e.status === 'ok').reduce((a, [, e]) => a + (e.amount || 0), 0);
-  return { code, link: APP + '?ref=' + code, reward: REF.reward(), need: REF.calls(), max: REF.max(), friends, earned, visits: R.visits?.[code] || 0, invitedBy: R.by[id] ? profileOf(R.by[id].ref).name : null };
+  return { code, link: APP + '?ref=' + code, reward: REF.reward(), need: REF.calls(), max: REF.max(), friends, earned, visits: R.visits?.[code] || 0, pct: pctMine(id), invitedBy: R.by[id] ? profileOf(R.by[id].ref).name : null };
 }
 function refClaim(uid, code) {
   const R = refDb(); const owner = R.codes[String(code || '').toLowerCase()];
@@ -563,6 +563,78 @@ async function refRound() {
     save();
   } finally { refBusy = false; }
 }
+
+// ---------- referral tiers (21.12., Flo): on top of the fixed reward, a share of everything invited players win ----------
+// Tier 1 = your friend, tier 2 = their friends, tier 3 = one level more. Paid by us from the prize wallet, the friend keeps 100 %.
+// Source = every dOckie transfer out of the prize wallet (CalloutCore, Hook, License, Core Raiders …), read on chain;
+// referral payouts themselves never count. Credited at once, paid every Monday from 11:00 Berlin (min. REF_PCT_MIN).
+export const REF_RATES = [10, 5, 2];
+const PCT = { budget: () => Number(process.env.REF_PCT_BUDGET || 2_000_000), min: () => Number(process.env.REF_PCT_MIN || 100) };
+const DOCKIE_TOKEN = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6';
+const pctDb = () => { const R = refDb(); return (R.pct ||= { block: null, credit: {}, log: [], pay: [], seen: {} }); };
+const refChain = (fid) => { const R = refDb(), out = [], seen = new Set([fid]); let x = fid; for (let i = 0; i < REF_RATES.length; i++) { const up = R.by[x]?.ref; if (!up || seen.has(up)) break; out.push(up); seen.add(up); x = up; } return out; };
+const ownTx = () => { const R = refDb(), P = pctDb(); return new Set([...Object.values(R.by).map((e) => e.tx), ...P.pay.map((p) => p.tx)].filter(Boolean).map((h) => h.toLowerCase())); };
+let pctBusy = false;
+async function pctScan() {
+  const from = process.env.PRIZE_ADDRESS; if (!from) return;
+  const P = pctDb(); const head = Number(BigInt(await rpc('xcb_blockNumber', [])));
+  if (P.block === null) { P.block = head; save(); console.log('[ref%] counting from block', head); return; } // only wins from now on
+  if (head <= P.block) return;
+  const skip = ownTx(); const pad = '0x' + from.toLowerCase().padStart(64, '0'); const none = new Set(String(process.env.HOOK_NO_PRIZE || '').toLowerCase().split(',').filter(Boolean));
+  for (let a = P.block + 1; a <= head; a += 5000) {
+    const b = Math.min(head, a + 4999);
+    const logs = await rpc('xcb_getLogs', [{ fromBlock: '0x' + a.toString(16), toBlock: '0x' + b.toString(16), address: DOCKIE_TOKEN, topics: [TOPIC_TRANSFER, pad] }]);
+    for (const l of logs) {
+      const tx = String(l.transactionHash).toLowerCase(); const key = tx + ':' + l.logIndex;
+      if (P.seen[key] || skip.has(tx)) continue; P.seen[key] = 1;
+      const to = String(l.topics[2]).slice(-44).toLowerCase(); if (none.has(to)) continue;
+      const amount = Number(BigInt(l.data) / 10n ** 18n); if (amount <= 0) continue;
+      refChain(to).forEach((up, i) => { const c = Math.floor(amount * REF_RATES[i] / 100); if (c <= 0) return; P.credit[up] = (P.credit[up] || 0) + c; P.log.push({ at: new Date().toISOString(), up, from: to, tier: i + 1, win: amount, c, tx }); });
+    }
+    P.block = b; save();
+  }
+  if (P.log.length > 5000) P.log = P.log.slice(-5000);
+}
+async function pctRound(force = false) {
+  if (pctBusy) return; pctBusy = true;
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    await pctScan();
+    const P = pctDb();
+    for (const it of P.pay.filter((x) => x.status === 'sent')) { const r = await receipt(it.tx); if (r) { it.status = r.status === 'ok' ? 'ok' : 'failed'; it.block = r.block; save(); } }
+    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }));
+    if (!payoutEnabled() || (!force && !(now.getDay() === 1 && now.getHours() >= 11))) return;
+    const week = now.toLocaleDateString('sv');
+    const spent = P.pay.filter((x) => ['ok', 'sent', 'sending'].includes(x.status)).reduce((a, x) => a + x.amount, 0);
+    let left = PCT.budget() - spent;
+    for (const [id, amount] of Object.entries(P.credit)) {
+      if (amount < PCT.min()) continue;
+      if (P.pay.some((x) => x.id === id && (x.status === 'sending' || x.status === 'failed'))) continue; // admin first
+      if (P.pay.some((x) => x.id === id && x.week === week && x.status !== 'void')) continue;
+      if (refDb().hold?.[id] === 'blocked') continue;
+      let ok = null; try { ok = await certified(id); } catch { continue; }
+      if (ok === false) continue; // null = CorePass key not set yet: paid like the Hook prizes (Flo 17.12.)
+      if (amount > left) { console.log('[ref%] budget used up'); break; }
+      const bal = await balances(); if (bal.dockie < BigInt(amount) * 10n ** 18n || bal.xcb < 10n ** 16n) { console.log('[ref%] prize wallet too low'); break; }
+      const it = { id, amount, week, status: 'sending', sentAt: new Date().toISOString() }; P.pay.push(it); P.credit[id] = 0; save();
+      try { it.tx = await sendDockie(id, amount); it.status = 'sent'; save(); }
+      catch (err) { it.status = err.unknown ? 'sending' : 'failed'; it.error = err.message; save(); console.log('[ref%] send failed', err.message); continue; }
+      let r = null; for (let k = 0; k < 24 && !r; k++) { await wait(5000); r = await receipt(it.tx); }
+      if (r) { it.status = r.status === 'ok' ? 'ok' : 'failed'; it.block = r.block; save(); }
+      left -= amount;
+      if (it.status === 'ok') { console.log(`[ref%] ${amount} dOckie to ${id.slice(0, 8)}`); const L = tgL(id); tgNotify(id, 'payouts', tt(L, 'ref_pct_paid', { a: amount.toLocaleString('en') }), [[{ text: tt(L, 'see_tx'), url: 'https://blockindex.net/tx/' + it.tx }]]); }
+    }
+  } finally { pctBusy = false; }
+}
+function pctMine(id) {
+  const P = pctDb(); const R = refDb();
+  const t1 = Object.entries(R.by).filter(([, e]) => e.ref === id).map(([f]) => f);
+  const t2 = t1.flatMap((f) => Object.entries(R.by).filter(([, e]) => e.ref === f).map(([g]) => g));
+  const t3 = t2.flatMap((f) => Object.entries(R.by).filter(([, e]) => e.ref === f).map(([g]) => g));
+  return { rates: REF_RATES, tiers: [t1.length, t2.length, t3.length], pending: P.credit[id] || 0, paid: P.pay.filter((x) => x.id === id && x.status === 'ok').reduce((a, x) => a + x.amount, 0), min: PCT.min() };
+}
+setTimeout(() => pctRound().catch((e) => console.log('[ref%]', e.message)), 120_000).unref();
+setInterval(() => pctRound().catch((e) => console.log('[ref%]', e.message)), 15 * 60_000).unref();
 setTimeout(() => refRound().catch((e) => console.log('[ref]', e.message)), 90_000).unref();
 setInterval(() => refRound().catch((e) => console.log('[ref]', e.message)), 10 * 60_000).unref();
 
@@ -581,7 +653,7 @@ const TG = {
     linked: '✅ <b>Linked to {n}.</b>\nYou will get your results, prize payouts and a reminder before questions close. /settings to change, /stop to unlink.',
     unlinked: '👋 Unlinked. No more messages. You can link again on CalloutCore any time.',
     me: '📊 <b>{n}</b>\nThis month: <b>{m}</b> points{pl}\nAll time: {p} points · {s} settled · 🔥 {d} day streak\n{e}', place: ' · place #{p}', qualify: '🎁 You qualify for this month\'s prize.', need: '🎁 {n} more settled calls to qualify for the prize.',
-    ref_paid: '🎁 <b>{a} $DOCKIE for your invite!</b> {n} has made 100 calls. It is already in your Core wallet.',
+    ref_pct_paid: '🎁 <b>{a} $DOCKIE from your invite tiers!</b> Your share of what your invited players won this week. It is already in your Core wallet.', ref_paid: '🎁 <b>{a} $DOCKIE for your invite!</b> {n} has made 100 calls. It is already in your Core wallet.',
     pref_daily: 'Evening reminder if you have not played today', streak_end: '🔥 <b>Your {n}-day streak ends at midnight.</b> One call today keeps it alive.', daily_wait: '🗓 <b>Your daily missions are waiting.</b>',
     missions: 'All done: <b>+{b} bonus points</b> for this month.',
     open_for_you: '🗳 <b>Open for you</b>', open_all: '🗳 <b>Open</b>', all_called: '✨ You have called everything that is open. Nice.', help: 'Commands: /open, /me, /settings, /stop',
@@ -595,7 +667,7 @@ const TG = {
     linked: '✅ <b>Verbunden mit {n}.</b>\nDu bekommst deine Ergebnisse, Preisauszahlungen und eine Erinnerung, bevor Fragen schließen. /settings zum Ändern, /stop zum Trennen.',
     unlinked: '👋 Getrennt. Keine Nachrichten mehr. Du kannst dich auf CalloutCore jederzeit wieder verbinden.',
     me: '📊 <b>{n}</b>\nDiesen Monat: <b>{m}</b> Punkte{pl}\nGesamt: {p} Punkte · {s} aufgelöst · 🔥 {d} Tage in Folge\n{e}', place: ' · Platz {p}', qualify: '🎁 Du bist für den Monatspreis qualifiziert.', need: '🎁 Noch {n} aufgelöste Tipps bis zur Qualifikation für den Preis.',
-    ref_paid: '🎁 <b>{a} $DOCKIE für deine Einladung!</b> {n} hat 100 Tipps abgegeben. Sie sind schon in deiner Core-Wallet.',
+    ref_pct_paid: '🎁 <b>{a} $DOCKIE aus deinen Einladungsstufen!</b> Dein Anteil an dem, was deine eingeladenen Spieler diese Woche gewonnen haben. Schon in deiner Core-Wallet.', ref_paid: '🎁 <b>{a} $DOCKIE für deine Einladung!</b> {n} hat 100 Tipps abgegeben. Sie sind schon in deiner Core-Wallet.',
     pref_daily: 'Abend-Erinnerung, wenn du heute noch nicht getippt hast', streak_end: '🔥 <b>Deine Serie von {n} Tagen endet um Mitternacht.</b> Ein Tipp heute hält sie am Leben.', daily_wait: '🗓 <b>Deine Tagesmissionen warten.</b>',
     missions: 'Alle geschafft: <b>+{b} Bonuspunkte</b> für diesen Monat.',
     open_for_you: '🗳 <b>Offen für dich</b>', open_all: '🗳 <b>Offen</b>', all_called: '✨ Du hast alles Offene getippt. Stark.', help: 'Befehle: /open, /me, /settings, /stop',
