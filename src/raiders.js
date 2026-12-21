@@ -25,7 +25,7 @@ function pushRaid(r, rec, n) {
   const ch = process.env.RAIDERS_CHANNEL; if (!ch) return;
   const full = n >= PER_DAY;
   const [g, line] = full ? ['deus', 'Deus vult. Deus like.'] : CHEERS[cheer++ % CHEERS.length];
-  const html = `⚔ <b>@${tgEsc(r.handle)}</b> ${full ? 'completed all 10 raids today!' : `raided (${n}/${PER_DAY} today)`}\n<i>${line}</i>\n\n${tgEsc(rec.url)}`;
+  const html = `⚔ <b>@${tgEsc(r.handle)}</b> ${full ? 'completed all 10 raids today!' : `raided (${n}/${PER_DAY} today)`}${rec.target ? `\n🎯 Hit today's target @${tgEsc(targetOf(dayKey()))}!` : ''}\n<i>${line}</i>\n\n${tgEsc(rec.url)}`;
   sendAnim(ch, GIF(g), html, [[{ text: '⚔ Support on X', url: rec.url }], [{ text: 'Join the Core Raiders', url: 'https://raiders.coredrop.fun/' }]]);
 }
 function pushJoin(r) {
@@ -38,6 +38,25 @@ const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.
 export const TAG = '#coreraiders';
 export const PER_DAY = 10;
 const GAP = 360; // seconds between two raids (post times), against bursts
+const REPLY_MAX = 3; // replies under other people's posts that count per day (Flo 22.12.: 3 instead of 1)
+const TARGET_BONUS = () => Number(process.env.RAIDERS_TARGET_BONUS || 100); // dOckie for hitting the daily target
+
+// ---------- daily target: one big account a day, a reply or quote on one of its posts = bonus (Flo 22.12.) ----------
+const TARGETS_DEFAULT = ['CoreCoinCC'];
+const targetsList = () => (db.targets && db.targets.length ? db.targets : TARGETS_DEFAULT);
+function targetOf(day) { const L = targetsList(); const n = Math.floor(Date.parse(day + 'T12:00:00Z') / 86400_000); return L[((n % L.length) + L.length) % L.length]; }
+const profiles = new Map(); // handle -> {at, p}
+async function profileOf(handle) {
+  const k = handle.toLowerCase(), c = profiles.get(k);
+  if (c && Date.now() - c.at < 6 * 3600_000) return c.p;
+  let p = { handle, name: handle, avatar: null, followers: null };
+  try {
+    const r = await fetch(`https://api.fxtwitter.com/${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'coredrop-raiders' } });
+    const u = r.ok ? (await r.json()).user : null;
+    if (u) p = { handle: u.screen_name || handle, name: u.name || handle, avatar: (u.avatar_url || '').replace('_normal', '_400x400') || null, followers: u.followers ?? null };
+  } catch (e) {}
+  profiles.set(k, { at: Date.now(), p }); return p;
+}
 const BUDGET = () => Number(process.env.RAIDERS_BUDGET || 5_000_000);
 const DAILY = () => Number(process.env.RAIDERS_DAILY || 250_000);
 
@@ -122,6 +141,8 @@ function state(r) {
     odds: Object.fromEntries(Object.entries(CHESTS).map(([k, c]) => [k, { at: c.at, table: c.table, ev: Math.round(ev(c.table)) }])),
     rules: { tag: '#CoreRaiders', extra: '$CTN $XCB #CoreBlockchain $dOckie', perDay: PER_DAY },
     potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0,
+    replies: D.raids.filter((x) => x.reply && !x.target).length, replyMax: REPLY_MAX,
+    target: { handle: targetOf(day), hit: !!D.chests?.target, bonus: TARGET_BONUS() },
   };
 }
 function streak(r) {
@@ -163,8 +184,10 @@ async function raid(r, link) {
   if (at < Date.parse(r.joinedAt) - 60_000) throw new Error('Only posts made after you joined count.');
   const text = String(t.text || '').toLowerCase();
   if (!text.includes(TAG)) throw new Error('Your post must contain #CoreRaiders.');
-  const fremd = !!t.replying_to && String(t.replying_to).toLowerCase() !== r.handle; // reply under someone else's post: 1 a day (Flo 21.12.)
-  if (fremd && D.raids.some((x) => x.reply)) throw new Error('Only one reply under someone else\'s post counts per day. Post on your own timeline, quote, or reply in your own thread.');
+  const fremd = !!t.replying_to && String(t.replying_to).toLowerCase() !== r.handle; // reply under someone else's post
+  const tgt = targetOf(day).toLowerCase();
+  const onTarget = (fremd && String(t.replying_to).toLowerCase() === tgt) || String(t.quote?.author?.screen_name || '').toLowerCase() === tgt;
+  if (fremd && !onTarget && D.raids.filter((x) => x.reply && !x.target).length >= REPLY_MAX) throw new Error(`Only ${REPLY_MAX} replies under other people's posts count per day (the daily target does not count toward them). Post on your own timeline, quote, or reply in your own thread.`);
   if (t.reposted_by) throw new Error('Reposts do not count, write your own post.');
   const sh = shingles(t);
   const mine = Object.values(r.days).flatMap((d) => d.raids).slice(-60);
@@ -175,11 +198,16 @@ async function raid(r, link) {
   if (last && Math.abs(at - last) < GAP * 1000) throw new Error(`Leave at least ${GAP / 60} minutes between two raids.`);
   // the first open special of the day this post fulfils
   const sp = specialsOf(day).find((s) => !D.specials[s.id] && s.test(t, r.handle));
-  const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id, reply: fremd || undefined };
+  const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id, reply: fremd || undefined, target: onTarget || undefined };
   D.raids.push(rec); if (sp) D.specials[sp.id] = t.id;
+  let bonus = 0;
+  if (onTarget && !D.chests.target) {
+    const total = Object.values(db.spent).reduce((a, v) => a + v, 0), b = TARGET_BONUS();
+    if ((db.spent[day] || 0) + b <= DAILY() && total + b <= BUDGET()) { D.chests.target = { tier: 'target', amount: b, at: new Date().toISOString() }; db.spent[day] = (db.spent[day] || 0) + b; bonus = b; }
+  }
   db.posts[t.id] = r.id; save();
   pushRaid(r, rec, D.raids.length);
-  return { special: sp ? { id: sp.id, en: sp.en, de: sp.de } : null };
+  return { special: sp ? { id: sp.id, en: sp.en, de: sp.de } : null, target: onTarget, bonus };
 }
 
 function open(r, k) {
@@ -243,6 +271,7 @@ function admin(b) {
   const r = db.users[b.id];
   if (b.action === 'list') return Object.values(db.users).map((x) => ({ id: x.id, handle: x.handle, hold: x.hold || null, review: x.review || null, days: Object.keys(x.days || {}).length, credited: Object.values(x.days || {}).flatMap((d) => Object.values(d.chests || {})).reduce((a, c) => a + c.amount, 0), pay: x.pay || [] }));
   if (b.action === 'pay') { raidersRound(true).catch(() => {}); return { started: true }; }
+  if (b.action === 'targets') { if (Array.isArray(b.list)) { db.targets = b.list.map((x) => String(x).replace(/^@/, '').trim()).filter((x) => /^\w{1,15}$/.test(x)); save(); } return { targets: targetsList(), today: targetOf(dayKey()) }; }
   if (!r) throw new Error('unknown id');
   if (b.action === 'approve') r.review = 'approved'; else if (b.action === 'block') r.review = 'blocked'; else if (b.action === 'recheck') delete r.review;
   else if (b.action === 'resolved') { // admin checked the chain: nothing went out → credits due again
@@ -270,7 +299,7 @@ export async function handleRaiders(req, res, url) {
     if (p === '/raiders/api/board') {
       const day = dayKey();
       const list = Object.values(db.users).map((r) => ({ handle: r.handle, raids: r.days?.[day]?.raids?.length || 0 })).sort((a, b) => b.raids - a.raids).slice(0, 40);
-      json(res, 200, { day, raiders: Object.keys(db.users).length, today: list, potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0 });
+      json(res, 200, { day, raiders: Object.keys(db.users).length, today: list, target: await profileOf(targetOf(day)), potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0 });
       return true;
     }
     if (p === '/raiders/api/admin' && req.method === 'POST') {
@@ -280,7 +309,7 @@ export async function handleRaiders(req, res, url) {
     }
     const u = authUser(req);
     if (!u) { json(res, 401, { error: 'Log in with CorePass first.' }); return true; }
-    if (p === '/raiders/api/me') { const s = state(raider(u.id)); s.code = xCode(u.id); s.licenseX = xOf(u.id)?.handle || null; json(res, 200, s); return true; }
+    if (p === '/raiders/api/me') { const s = state(raider(u.id)); s.target = { ...s.target, ...(await profileOf(s.target.handle)) }; s.code = xCode(u.id); s.licenseX = xOf(u.id)?.handle || null; json(res, 200, s); return true; }
     if (req.method !== 'POST') { json(res, 405, { error: 'POST only' }); return true; }
     // Telegram channel is private: only people logged in with CorePass get a one-time invite link (bot protection)
     if (p === '/raiders/api/telegram') {
