@@ -19,7 +19,6 @@ import { adminOk } from './wall.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.json');
 export const TAG = '#coreraiders';
-const AD = ['#ad', '#anzeige', '#werbung', '#sponsored', '#reklame'];
 export const PER_DAY = 10;
 const GAP = 120; // seconds between two raids (post times), against bursts
 const BUDGET = () => Number(process.env.RAIDERS_BUDGET || 5_000_000);
@@ -102,7 +101,7 @@ function state(r) {
     paid: pay.filter((p) => p.status === 'ok').reduce((a, p) => a + p.amount, 0),
     hold: r?.hold || null, streak: r ? streak(r) : 0,
     odds: Object.fromEntries(Object.entries(CHESTS).map(([k, c]) => [k, { at: c.at, table: c.table, ev: Math.round(ev(c.table)) }])),
-    rules: { tag: '#CoreRaiders', ad: '#ad / #Anzeige', perDay: PER_DAY },
+    rules: { tag: '#CoreRaiders', extra: '$CTN $XCB #CoreBlockchain $dOckie', perDay: PER_DAY },
     potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0,
   };
 }
@@ -144,7 +143,6 @@ async function raid(r, link) {
   if (at < Date.parse(r.joinedAt) - 60_000) throw new Error('Only posts made after you joined count.');
   const text = String(t.text || '').toLowerCase();
   if (!text.includes(TAG)) throw new Error('Your post must contain #CoreRaiders.');
-  if (!AD.some((a) => new RegExp(a + '\\b').test(text))) throw new Error('Paid posts must be marked: add #ad or #Anzeige.');
   if (t.replying_to && String(t.replying_to).toLowerCase() !== r.handle) throw new Error('Replies under other people\'s posts do not count. Post on your own timeline, quote, or reply in your own thread.');
   if (t.reposted_by) throw new Error('Reposts do not count, write your own post.');
   if (words(t).length < 8) throw new Error('Write a bit more in your own words: at least 8 words besides hashtags and links.');
