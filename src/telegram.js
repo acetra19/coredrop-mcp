@@ -23,12 +23,23 @@ export function send(chat, html, buttons) {
   queue.push({ chat, html, buttons });
   if (!sending) drain();
 }
+/** A looping video (GIF style) with an HTML caption. Telegram fetches the URL once; later sends reuse its file_id. */
+const animIds = new Map();
+export function sendAnim(chat, url, html, buttons) {
+  if (!tgEnabled() || !chat) return;
+  queue.push({ chat, html, buttons, anim: url });
+  if (!sending) drain();
+}
 async function drain() {
   sending = true;
   while (queue.length) {
     const m = queue.shift();
     try {
-      await call('sendMessage', { chat_id: m.chat, text: m.html.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true, ...(m.buttons ? { reply_markup: { inline_keyboard: m.buttons } } : {}) });
+      const kb = m.buttons ? { reply_markup: { inline_keyboard: m.buttons } } : {};
+      if (m.anim) {
+        const r = await call('sendAnimation', { chat_id: m.chat, animation: animIds.get(m.anim) || m.anim, caption: m.html.slice(0, 1000), parse_mode: 'HTML', ...kb });
+        const id = r?.animation?.file_id || r?.document?.file_id || r?.video?.file_id; if (id) animIds.set(m.anim, id);
+      } else await call('sendMessage', { chat_id: m.chat, text: m.html.slice(0, 4000), parse_mode: 'HTML', disable_web_page_preview: true, ...kb });
     } catch (e) {
       if (e.code === 429) { queue.unshift(m); await new Promise((ok) => setTimeout(ok, (e.retry || 3) * 1000)); continue; }
       if (e.code === 403 || e.code === 400) onBlocked(m.chat);

@@ -15,6 +15,23 @@ import { fileURLToPath } from 'node:url';
 import { authUser, xCode, xOwner, xOf, farmOf } from './quest.js';
 import { sendDockie, receipt, balances, payoutEnabled } from './payout.js';
 import { adminOk } from './wall.js';
+import { sendAnim, tgEsc } from './telegram.js';
+
+// ---------- Telegram channel: every counted raid is pushed for support (RAIDERS_CHANNEL = @name or -100… id) ----------
+const GIF = (n) => `https://dockie.coredrop.fun/raiders/gif/${n}.mp4`;
+const CHEERS = [['support', 'Support the raid!'], ['charge', 'Like. Repost. Charge.'], ['hold', 'Hold the line. Hit the like.'], ['seen', 'The Order has seen your post.']];
+let cheer = 0;
+function pushRaid(r, rec, n) {
+  const ch = process.env.RAIDERS_CHANNEL; if (!ch) return;
+  const full = n >= PER_DAY;
+  const [g, line] = full ? ['deus', 'Deus vult. Deus like.'] : CHEERS[cheer++ % CHEERS.length];
+  const html = `⚔ <b>@${tgEsc(r.handle)}</b> ${full ? 'completed all 10 raids today!' : `raided (${n}/${PER_DAY} today)`}\n<i>${line}</i>\n\n${tgEsc(rec.url)}`;
+  sendAnim(ch, GIF(g), html, [[{ text: '⚔ Support on X', url: rec.url }], [{ text: 'Join the Core Raiders', url: 'https://raiders.coredrop.fun/' }]]);
+}
+function pushJoin(r) {
+  const ch = process.env.RAIDERS_CHANNEL; if (!ch) return;
+  sendAnim(ch, GIF('seen'), `🛡 <b>@${tgEsc(r.handle)}</b> joined the Core Raiders.\n<i>The Order grows.</i>`, [[{ text: 'Join the Core Raiders', url: 'https://raiders.coredrop.fun/' }]]);
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.json');
@@ -130,6 +147,7 @@ async function join(u, link) {
   if (Object.values(db.users).some((x) => x.handle === handle && x.id !== u.id)) throw new Error('This X account belongs to another Core ID.');
   db.users[u.id] = { id: u.id, handle, joinedAt: new Date().toISOString(), days: {} };
   save();
+  pushJoin(db.users[u.id]);
 }
 
 async function raid(r, link) {
@@ -158,6 +176,7 @@ async function raid(r, link) {
   const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id };
   D.raids.push(rec); if (sp) D.specials[sp.id] = t.id;
   db.posts[t.id] = r.id; save();
+  pushRaid(r, rec, D.raids.length);
   return { special: sp ? { id: sp.id, en: sp.en, de: sp.de } : null };
 }
 
