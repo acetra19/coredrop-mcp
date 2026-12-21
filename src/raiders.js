@@ -53,13 +53,13 @@ function roll(table) { let r = crypto.randomInt(100); for (const [v, p] of table
 
 // ---------- daily specials (3 of the pool, same for everyone, seeded by the day) ----------
 const SPECIALS = [
-  { id: 'media', icon: '🖼', test: (t) => !!(t.media && (t.media.all || t.media.photos || t.media.videos)), en: 'A raid with an image or video', de: 'Ein Raid mit Bild oder Video' },
-  { id: 'quote', icon: '🔁', test: (t) => !!t.quote, en: 'A quote post (quote a Core or coredrop post)', de: 'Ein Zitat-Post (zitiere einen Core- oder coredrop-Post)' },
-  { id: 'link', icon: '🔗', test: (t) => /coredrop\.fun/i.test(fullText(t)), en: 'A raid with a link to coredrop.fun', de: 'Ein Raid mit Link zu coredrop.fun' },
-  { id: 'thread', icon: '🧵', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() === h, en: 'Reply to one of your own raids (thread)', de: 'Antworte auf einen deiner eigenen Raids (Thread)' },
-  { id: 'long', icon: '📜', test: (t) => words(t).length >= 30, en: 'A long raid: at least 30 words', de: 'Ein langer Raid: mindestens 30 Wörter' },
-  { id: 'callout', icon: '🎯', test: (t) => /callout/i.test(fullText(t)), en: 'A raid about CalloutCore', de: 'Ein Raid über CalloutCore' },
-  { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook' },
+  { id: 'media', icon: '🖼', test: (t) => !!(t.media && (t.media.all || t.media.photos || t.media.videos)), en: 'A raid with an image or video', de: 'Ein Raid mit Bild oder Video', ja: '画像または動画付きのレイド', zh: '带图片或视频的突袭', nl: 'Een raid met een afbeelding of video' },
+  { id: 'quote', icon: '🔁', test: (t) => !!t.quote, en: 'A quote post (quote a Core or coredrop post)', de: 'Ein Zitat-Post (zitiere einen Core- oder coredrop-Post)', ja: '引用投稿(CoreまたはcoredropのPostを引用)', zh: '引用帖（引用 Core 或 coredrop 的帖子）', nl: 'Een citaatpost (citeer een Core- of coredrop-post)' },
+  { id: 'link', icon: '🔗', test: (t) => /coredrop\.fun/i.test(fullText(t)), en: 'A raid with a link to coredrop.fun', de: 'Ein Raid mit Link zu coredrop.fun', ja: 'coredrop.funへのリンク付きレイド', zh: '带 coredrop.fun 链接的突袭', nl: 'Een raid met een link naar coredrop.fun' },
+  { id: 'thread', icon: '🧵', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() === h, en: 'Reply to one of your own raids (thread)', de: 'Antworte auf einen deiner eigenen Raids (Thread)', ja: '自分のレイドに返信(スレッド)', zh: '回复你自己的一条突袭（帖子串）', nl: 'Reageer op een van je eigen raids (thread)' },
+  { id: 'long', icon: '📜', test: (t) => words(t).length >= 30, en: 'A long raid: at least 30 words', de: 'Ein langer Raid: mindestens 30 Wörter', ja: '長いレイド:30語以上', zh: '长突袭：至少 30 个词', nl: 'Een lange raid: minstens 30 woorden' },
+  { id: 'callout', icon: '🎯', test: (t) => /callout/i.test(fullText(t)), en: 'A raid about CalloutCore', de: 'Ein Raid über CalloutCore', ja: 'CalloutCoreについてのレイド', zh: '关于 CalloutCore 的突袭', nl: 'Een raid over CalloutCore' },
+  { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook', ja: 'dOckie Hookについてのレイド', zh: '关于 dOckie Hook 的突袭', nl: 'Een raid over dOckie Hook' },
 ];
 const dayKey = (t = Date.now()) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
 function specialsOf(day) {
@@ -112,7 +112,7 @@ function state(r) {
   return {
     joined: !!r, handle: r?.handle || null, code: null, day, perDay: PER_DAY, gapSeconds: GAP,
     raids: D.raids.map((x) => ({ url: x.url, at: x.at, special: x.special || null })),
-    specials: specials.map((s) => ({ id: s.id, icon: s.icon, en: s.en, de: s.de, done: !!D.specials[s.id] })),
+    specials: specials.map((s) => ({ id: s.id, icon: s.icon, en: s.en, de: s.de, ja: s.ja, zh: s.zh, nl: s.nl, done: !!D.specials[s.id] })),
     legendary, chests,
     credited: credits.reduce((a, c) => a + c.amount, 0),
     paid: pay.filter((p) => p.status === 'ok').reduce((a, p) => a + p.amount, 0),
