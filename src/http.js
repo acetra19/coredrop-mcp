@@ -15,6 +15,7 @@ import { recordCallback, lookup, isRequestId } from './callbacks.js';
 import { handleTip } from './tip.js';
 import { handleWall } from './wall.js';
 import { handleQuest } from './quest.js';
+import { handleRaiders } from './raiders.js';
 import { handleOracle } from './oracle.js';
 import { handleHook } from './hook.js';
 import { handleCards } from './cards.js';
@@ -122,6 +123,10 @@ const srv = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/quest')) {
     if ((url.pathname.startsWith('/quest/api/') || url.pathname === '/quest/login-callback') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
     if (await handleQuest(req, res, url)) return;
+  }
+  if (url.pathname.startsWith('/raiders')) {
+    if (url.pathname.startsWith('/raiders/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });
+    if (await handleRaiders(req, res, url)) return;
   }
   if (url.pathname.startsWith('/wall')) {
     if (url.pathname.startsWith('/wall/api/') && limited(ip)) return send(res, 429, { error: 'Too many requests, try again in a minute' });

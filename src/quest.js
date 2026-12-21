@@ -77,7 +77,7 @@ function secret() {
 const hmac = (kind, id) => crypto.createHmac('sha256', secret()).update(kind + ':' + id.toLowerCase()).digest('hex');
 /** Code the MCP hands out for an address (proves the user's AI called the MCP for that address). */
 export const aiCode = (address) => 'AI-' + hmac('ai', address).slice(0, 8).toUpperCase();
-const xCode = (address) => 'CORE-' + hmac('x', address).slice(0, 6).toUpperCase();
+export const xCode = (address) => 'CORE-' + hmac('x', address).slice(0, 6).toUpperCase();
 
 // ---------- CorePass login (Ed448 over SHA3-256(session bytes); pubkey must hash to the Core ID) ----------
 function icanChecksum(bban, prefix) {
@@ -297,6 +297,10 @@ export function questOverview() {
 // ---------- automatic level payouts + farm check ----------
 var verifier; // no initializer: it must not wipe a value set earlier; // (var: oracle.js may call setVerifier before this module finished loading) set by oracle.js: (coreId) => true | false | null (null = CorePass key not set yet)
 export function setVerifier(fn) { verifier = fn; }
+export const verifyCoreId = async (id) => { try { return verifier ? await verifier(id) : null; } catch { return null; } };
+/** Core Raiders: which Core ID owns an X handle (from the License post), and the License X link of an id. */
+export const xOwner = (handle) => db.xUsed[String(handle || '').toLowerCase()] || null;
+export const xOf = (id) => db.users[id]?.x || null;
 /** For the CalloutCore referral payouts: farm signals of an id and whether two ids shared a connection. */
 export async function farmOf(id) { const u = db.users[id]; return u ? farmCheck(u) : { flags: [] }; }
 export function sharedConnection(a, b) { const A = db.users[a]?.ips || [], B = db.users[b]?.ips || []; return A.some((h) => B.includes(h)); }
