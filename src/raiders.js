@@ -4,6 +4,8 @@
 //   POST /raiders/api/join        {link?}  link the X account (License X link is reused, else a post with code + #CoreRaiders)
 //   POST /raiders/api/raid        {link}   submit a post
 //   POST /raiders/api/open        {tier}   open a chest: the server rolls, the amount is credited
+//   POST /raiders/api/tiktok/link {link}   link a TikTok account (video with the code in its description)
+//   POST /raiders/api/tiktok      {link}   daily TikTok mission (after 3 raids): a Core / coredrop video = 1,000 dOckie
 //   GET  /raiders/api/board       today's raiders (names only) and the pot state
 //   POST /raiders/api/admin       {token, action: list|approve|block|recheck|resolved|pay, id}
 // Rewards are credited at once and paid once a week (Monday, for the weeks before) from the prize wallet,
@@ -40,6 +42,53 @@ export const PER_DAY = 10;
 const GAP = 360; // seconds between two raids (post times), against bursts
 const REPLY_MAX = 3; // replies under other people's posts that count per day (Flo 22.12.: 3 instead of 1)
 const TARGET_BONUS = () => Number(process.env.RAIDERS_TARGET_BONUS || 100); // dOckie for hitting the daily target
+
+// ---------- TikTok mission (Flo 22.12.): upload a Core / coredrop video on TikTok = 1,000 dOckie, once a day, unlocked after 3 raids ----------
+const TT_AT = 3;
+const TT_PRIZE = () => Number(process.env.RAIDERS_TIKTOK || 1000);
+const TT_LINK = /tiktok\.com\/(?:@[\w.]+\/video\/\d+|t\/\w+|v\/\d+)|vm\.tiktok\.com\/\w+|vt\.tiktok\.com\/\w+/i;
+const TT_TOPIC = /#coreblockchain|#coreraiders|#xcb|#ctn|#dockie|coredrop|corepass|core ?blockchain/i;
+async function fetchTikTok(link) {
+  link = String(link || '').trim();
+  if (!TT_LINK.test(link)) throw new Error('Paste the link of your TikTok video (https://www.tiktok.com/@you/video/…).');
+  if (!/^https?:\/\//i.test(link)) link = 'https://' + link;
+  const r = await fetch(link, { signal: AbortSignal.timeout(12000), redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', 'accept-language': 'en' } });
+  if (!r.ok) throw new Error('TikTok could not be reached right now. Try again in a minute.');
+  const m = (await r.text()).match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
+  let v = null; try { v = JSON.parse(m[1]).__DEFAULT_SCOPE__['webapp.video-detail']; } catch (e) {}
+  const it = v?.itemInfo?.itemStruct;
+  if (!it || v.statusCode) throw new Error('Video not found. Is it public?');
+  return { id: String(it.id), handle: String(it.author?.uniqueId || '').toLowerCase(), at: Number(it.createTime) * 1000, desc: String(it.desc || ''), url: `https://www.tiktok.com/@${it.author?.uniqueId}/video/${it.id}` };
+}
+async function ttLink(u, r, link) {
+  if (r.tt) return;
+  const v = await fetchTikTok(link);
+  if (!v.desc.toLowerCase().includes(xCode(u.id).toLowerCase())) throw new Error(`The video description must contain your code ${xCode(u.id)}.`);
+  if (Object.values(db.users).some((x) => x.tt === v.handle && x.id !== r.id)) throw new Error('This TikTok account belongs to another Core ID.');
+  r.tt = v.handle; r.ttAt = new Date().toISOString(); db.posts['tt:' + v.id] = r.id; save();
+}
+async function ttMission(r, link) {
+  const day = dayKey(), D = today(r, day);
+  if (!r.tt) throw new Error('Link your TikTok account first.');
+  if (D.raids.length < TT_AT) throw new Error(`The TikTok mission unlocks after ${TT_AT} raids today.`);
+  if (D.chests.tiktok) throw new Error('TikTok mission already done today. Come back tomorrow.');
+  const v = await fetchTikTok(link);
+  if (v.handle !== r.tt) throw new Error(`This video is from @${v.handle}, your linked TikTok account is @${r.tt}.`);
+  if (db.posts['tt:' + v.id]) throw new Error('This video was already counted.');
+  if (!v.at || dayKey(v.at) !== day) throw new Error('Only videos posted today count (German time).');
+  if (!/#coreraiders/i.test(v.desc)) throw new Error('The video description must contain #CoreRaiders.');
+  if (!TT_TOPIC.test(v.desc.replace(/#coreraiders/ig, ''))) throw new Error('Add #CoreBlockchain or coredrop to the description: the video has to be about Core or coredrop.');
+  const total = Object.values(db.spent).reduce((a, x) => a + x, 0), b = TT_PRIZE();
+  if ((db.spent[day] || 0) + b > DAILY() || total + b > BUDGET()) throw new Error('The vault is empty for today. Try again tomorrow.');
+  D.chests.tiktok = { tier: 'tiktok', amount: b, at: new Date().toISOString(), url: v.url };
+  db.spent[day] = (db.spent[day] || 0) + b; db.posts['tt:' + v.id] = r.id; save();
+  pushTikTok(r, v.url);
+  return D.chests.tiktok;
+}
+function pushTikTok(r, url) {
+  const ch = process.env.RAIDERS_CHANNEL; if (!ch) return;
+  sendAnim(ch, GIF('charge'), `🎬 <b>@${tgEsc(r.handle)}</b> raided TikTok!\n<i>Like. Share. Charge.</i>\n\n${tgEsc(url)}`, [[{ text: '🎬 Support on TikTok', url }]]);
+}
 
 // ---------- daily target: one big account a day, a reply or quote on one of its posts = bonus (Flo 22.12.) ----------
 const TARGETS_DEFAULT = ['CoreCoinCC'];
@@ -143,6 +192,7 @@ function state(r) {
     potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0,
     replies: D.raids.filter((x) => x.reply && !x.target).length, replyMax: REPLY_MAX,
     target: { handle: targetOf(day), hit: !!D.chests?.target, bonus: TARGET_BONUS() },
+    tiktok: { linked: r?.tt || null, at: TT_AT, unlocked: n >= TT_AT, done: !!D.chests?.tiktok, url: D.chests?.tiktok?.url || null, prize: TT_PRIZE() },
   };
 }
 function streak(r) {
@@ -249,6 +299,10 @@ export async function raidersRound(force = false) {
         const posts = Object.entries(r.days).filter(([d]) => d < upto).flatMap(([, D]) => D.raids).filter((x) => !x.checked);
         const pick = posts.sort(() => Math.random() - 0.5).slice(0, 3); let gone = 0;
         for (const x of pick) { try { await fetchPost(x.url); x.checked = true; } catch (e) { if (/not found/i.test(e.message)) gone++; } await wait(800); }
+        for (const [, D] of Object.entries(r.days).filter(([d]) => d < upto)) {
+          const c = D.chests?.tiktok; if (!c || c.paid || c.checked) continue;
+          try { await fetchTikTok(c.url); c.checked = true; } catch (e) { if (/not found/i.test(e.message)) gone++; } await wait(800);
+        }
         if (gone) { r.hold = 'deleted_posts'; save(); continue; }
       }
       const amount = due.reduce((a, x) => a + x.c.amount, 0);
@@ -329,6 +383,8 @@ export async function handleRaiders(req, res, url) {
       if (!r) { json(res, 400, { error: 'Join the Core Raiders first.' }); return true; }
       if (r.review === 'blocked') { json(res, 403, { error: 'This raider account is blocked.' }); return true; }
       if (p === '/raiders/api/raid') { const x = await raid(r, b.link); json(res, 200, { ...state(r), added: x }); return true; }
+      if (p === '/raiders/api/tiktok/link') { await ttLink(u, r, b.link); json(res, 200, state(r)); return true; }
+      if (p === '/raiders/api/tiktok') { const c = await ttMission(r, b.link); json(res, 200, { ...state(r), tiktokDone: c }); return true; }
       if (p === '/raiders/api/open') { const c = open(r, String(b.tier || '')); json(res, 200, { ...state(r), opened: c }); return true; }
     } finally { inflight.delete(u.id); }
     json(res, 404, { error: 'not found' }); return true;
