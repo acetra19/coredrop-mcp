@@ -283,6 +283,7 @@ function categoryOf(m) {
 /** Current value and distance to the target, so a card reads like news (facts only, no crowd). */
 function liveNow(m) {
   if (m.resolver?.kind === 'callers_total' && m.status === 'open') return { value: callersTotal(), unit: m.unit };
+  if (m.resolver?.kind === 'raiders_total' && m.status === 'open') { const v = raidersTotal(); return v === null ? undefined : { value: v, unit: m.unit }; }
   const r = m.resolver || {}; const f = feedFor(r.kind || ''); if (!f || m.status !== 'open') return undefined;
   let v = latest(f); if (v === null) return undefined;
   if (isMcap(r.kind)) v = v * supply()[f];
@@ -297,7 +298,7 @@ function pub(m, uid) {
     id: m.id, no: m.no, pin: m.pin || undefined, type: m.type, unit: m.unit, category: categoryOf(m), community: !!m.by, question: m.question, detail: m.detail, closesAt: m.closesAt, resolvesAt: m.resolvesAt,
     createdAt: m.createdAt,
     status: isOpen(m) ? 'open' : m.status === 'resolved' ? 'resolved' : m.status === 'void' ? 'void' : 'closed', voidReason: m.status === 'void' ? m.voidReason || 'Cancelled' : undefined, auto: m.resolver?.kind !== 'manual',
-    outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
+    cta: m.cta, outcome: m.status === 'resolved' ? m.outcome : undefined, by: m.by ? profileOf(m.by).name : 'CalloutCore', series: m.series,
     ...(isOpen(m) && !mine ? { crowd: { tips: crowd(m).tips, hidden: true } } : { crowd: { ...crowd(m), ...(m.type === 'number' ? { dist: Object.values(db.tips[m.id] || {}).map((x) => x.value).sort((a, b) => a - b).slice(0, 300) } : {}) }, history: crowdSeries(m) }),
     bot: (mine || !isOpen(m)) && m.bot?.length ? { value: m.bot[m.bot.length - 1][1], why: m.bot[m.bot.length - 1][2], points: m.status === 'resolved' ? m.botScore : undefined, series: m.bot.map((x) => [x[0], x[1]]) } : m.bot?.length ? { hidden: true } : null,
     now: liveNow(m),
@@ -872,6 +873,7 @@ const roundV = (v) => (v >= 1000 ? Math.round(v) : Math.round(v * 1e6) / 1e6);
 async function measure(r) {
   try {
     if (r.kind === 'callers_total') return callersTotal();
+    if (r.kind === 'raiders_total') return raidersTotal();
     if (r.kind === 'duel_xcb_ctn') { const x = await live('xcb'), c = await live('ctn'); return x === null || c === null ? null : duelLead(x, c, r) > 0 ? 1 : 0; }
     if (r.kind === 'token_listed') return await tokenListed(r.address);
     if (r.kind === 'cmc_exchange') return await cmcExchange(r.match);
@@ -893,7 +895,9 @@ async function firstBlockAt(ts) {
   return hi;
 }
 const callersTotal = () => new Set(Object.values(db.tips).flatMap((t) => Object.keys(t))).size;
-const FUN = new Set(['crowd_count', 'callers_total', 'digit_xcb', 'block_by', 'block_parity']);
+// Core Raiders who have enlisted (signed in with CorePass and linked an X handle), read from the raiders data file
+const raidersTotal = () => { try { return Object.keys(JSON.parse(fs.readFileSync(process.env.RAIDERS_DATA || path.join(path.dirname(DATA), 'raiders.json'), 'utf8')).users || {}).length; } catch { return null; } };
+const FUN = new Set(['crowd_count', 'callers_total', 'raiders_total', 'digit_xcb', 'block_by', 'block_parity']);
 const BOOL_KINDS = new Set(['token_listed', 'cmc_exchange', 'digit_xcb', 'block_parity', 'duel_xcb_ctn']);
 // 18.12. (Flo): XCB vs CTN duel. YES if XCB's % change from its start price beats CTN's (both: median of the hour before the settle time).
 const duelLead = (x, c, r) => (x / r.bx - 1) - (c / r.bc - 1);
@@ -1472,8 +1476,9 @@ export async function handleOracle(req, res, url) {
         if (!['yesno', 'number'].includes(b.type) || !b.question || !Date.parse(b.closesAt) || !Date.parse(b.resolvesAt)) throw new Error('type, question, closesAt, resolvesAt required');
         let resolver = { kind: 'manual' };
         if (b.watch?.channel && b.watch?.title) { new RegExp(b.watch.title, 'i'); resolver = { kind: 'manual', watch: { channel: String(b.watch.channel), title: String(b.watch.title) } }; } // closes when a matching video appears
+        if (b.kind === 'raiders_total') resolver = { kind: 'raiders_total' };
         if (b.kind === 'duel_xcb_ctn') { const bx = await live('xcb'), bc = await live('ctn'); if (!bx || !bc) throw new Error('no live prices'); resolver = { kind: 'duel_xcb_ctn', bx, bc }; }
-        const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').replace(/\{bx\}/g, '$' + resolver.bx).replace(/\{bc\}/g, '$' + resolver.bc).slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver, ...(b.cat ? { cat: String(b.cat).slice(0, 20) } : {}), status: 'open', createdAt: new Date().toISOString() };
+        const m = { id, type: b.type, unit: b.unit, question: String(b.question).slice(0, 200), detail: String(b.detail || '').replace(/\{bx\}/g, '$' + resolver.bx).replace(/\{bc\}/g, '$' + resolver.bc).slice(0, 500), closesAt: b.closesAt, resolvesAt: b.resolvesAt, resolver, ...(b.cat ? { cat: String(b.cat).slice(0, 20) } : {}), ...(b.cta?.url && /^https:\/\/([a-z0-9-]+\.)*coredrop\.fun(\/|$)/i.test(b.cta.url) ? { cta: { label: String(b.cta.label || 'Open').slice(0, 40), url: String(b.cta.url).slice(0, 200) } } : {}), status: 'open', createdAt: new Date().toISOString() };
         db.markets.push(m); save(); json(res, 200, { ok: true, market: pub(m) }); return true;
       }
       if (p === '/callout/api/admin/resolve') {
