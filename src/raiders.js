@@ -93,7 +93,7 @@ function pushTikTok(r, url) {
 // ---------- daily target: one big account a day, a reply or quote on one of its posts = bonus (Flo 22.12.) ----------
 const TARGETS_DEFAULT = ['CoreCoinCC'];
 const targetsList = () => (db.targets && db.targets.length ? db.targets : TARGETS_DEFAULT);
-function targetOf(day) { const L = targetsList(); const n = Math.floor(Date.parse(day + 'T12:00:00Z') / 86400_000); return L[((n % L.length) + L.length) % L.length]; }
+function targetOf(day) { if (db.targetDay?.day === day) return db.targetDay.handle; const L = targetsList(); const n = Math.floor(Date.parse(day + 'T12:00:00Z') / 86400_000); return L[((n % L.length) + L.length) % L.length]; }
 const profiles = new Map(); // handle -> {at, p}
 async function profileOf(handle) {
   const k = handle.toLowerCase(), c = profiles.get(k);
@@ -325,6 +325,7 @@ function admin(b) {
   const r = db.users[b.id];
   if (b.action === 'list') return Object.values(db.users).map((x) => ({ id: x.id, handle: x.handle, hold: x.hold || null, review: x.review || null, days: Object.keys(x.days || {}).length, credited: Object.values(x.days || {}).flatMap((d) => Object.values(d.chests || {})).reduce((a, c) => a + c.amount, 0), pay: x.pay || [] }));
   if (b.action === 'pay') { raidersRound(true).catch(() => {}); return { started: true }; }
+  if (b.action === 'target_today') { const h = String(b.handle || '').replace(/^@/, '').trim(); if (!/^\w{1,15}$/.test(h)) throw new Error('bad handle'); db.targetDay = { day: dayKey(), handle: h }; save(); return { today: targetOf(dayKey()) }; }
   if (b.action === 'targets') { if (Array.isArray(b.list)) { db.targets = b.list.map((x) => String(x).replace(/^@/, '').trim()).filter((x) => /^\w{1,15}$/.test(x)); save(); } return { targets: targetsList(), today: targetOf(dayKey()) }; }
   if (!r) throw new Error('unknown id');
   if (b.action === 'approve') r.review = 'approved'; else if (b.action === 'block') r.review = 'blocked'; else if (b.action === 'recheck') delete r.review;
