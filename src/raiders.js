@@ -39,7 +39,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.json');
 export const TAG = '#coreraiders';
 export const PER_DAY = 10;
-const GAP = 360; // seconds between two raids (post times), against bursts
+const GAP = 600; // seconds between two raids (post times), against bursts
 const REPLY_MAX = 3; // replies under other people's posts that count per day (Flo 22.12.: 3 instead of 1)
 const TARGET_BONUS = () => Number(process.env.RAIDERS_TARGET_BONUS || 100); // dOckie for hitting the daily target
 
