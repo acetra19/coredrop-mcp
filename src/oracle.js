@@ -1208,7 +1208,7 @@ export async function handleOracle(req, res, url) {
     if (p === '/callout/api/pulse' && req.method === 'GET') {
       const open = db.markets.filter(isOpen);
       const callers = new Set(db.log.map((e) => e.who)).size;
-      const next = db.markets.filter((m) => m.status === 'open').sort((a, b) => Date.parse(a.resolvesAt) - Date.parse(b.resolvesAt))[0];
+      const next = db.markets.filter((m) => m.status === 'open' && Date.parse(m.resolvesAt) > Date.now()).sort((a, b) => Date.parse(a.resolvesAt) - Date.parse(b.resolvesAt))[0];
       // recent activity: who called which question (values of open questions stay hidden)
       const seen = new Set(); const activity = [];
       for (let i = db.log.length - 1; i >= 0 && activity.length < 20; i--) {
