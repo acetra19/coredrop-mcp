@@ -1,0 +1,204 @@
+// Core Pulse: live 3D map of the Core Blockchain. Follows new blocks (miner, XCB transfers, token transfers,
+// contract calls), keeps 7 days of history for time-lapse, and streams new events to browsers (SSE).
+// Read-only, public RPC only.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rpc, tokenMeta, formatUnits, TOPIC_TRANSFER } from './core.js';
+import { label } from './explain.js';
+import { latest } from './feeds.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DATA = path.join(HERE, '..', 'data', 'pulse.json');
+const PAGE = path.join(HERE, 'pulse.html');
+const KEEP_BLOCKS = 7 * 24 * 510;                        // ~7 days at ~7 s per block
+const ZERO = '0'.repeat(44);
+const hx = (n) => '0x' + n.toString(16);
+const topicAddr = (t) => String(t || '').slice(-44).toLowerCase();
+
+// st.blocks: [number, ts, minerIdx, txCount]; st.ev: [ts, block, kind, fromIdx, toIdx, amount, tokenIdx|-1, txHash]
+// kind: x = XCB transfer, t = token transfer, c = contract call, n = new contract
+let st = { head: 0, tail: 0, addrs: [], blocks: [], ev: [] };
+const idx = new Map();
+const info = {};                                         // addr -> { l: label, k: kind }
+try {
+  const j = JSON.parse(fs.readFileSync(DATA, 'utf8'));
+  st = { ...st, ...j }; Object.assign(info, j.info || {});
+  st.addrs.forEach((a, i) => idx.set(a, i));
+} catch { /* first start */ }
+
+function A(a) {
+  a = String(a || ZERO).toLowerCase();
+  if (!idx.has(a)) { idx.set(a, st.addrs.length); st.addrs.push(a); }
+  return idx.get(a);
+}
+
+// ---------- labels and kinds ----------
+const codeCache = new Map();
+async function isContract(a) {
+  if (codeCache.has(a)) return codeCache.get(a);
+  let v = false;
+  try { const c = await rpc('xcb_getCode', [a, 'latest']); v = !!c && c !== '0x'; } catch { /* keep false */ }
+  codeCache.set(a, v); return v;
+}
+const labelQ = new Set();
+async function labelWorker() {
+  for (const a of [...labelQ].slice(0, 25)) {
+    labelQ.delete(a);
+    try {
+      const raw = await label(a);
+      let k = 'wallet', l = null;
+      if (a === ZERO) { k = 'zero'; l = 'mint / zero address'; }
+      else if (raw.includes(' pool')) { k = 'pool'; l = raw.replace(/^the /, ''); }
+      else if (raw.includes('token contract')) { k = 'token'; l = raw.replace(/^the /, '').replace(' token contract', ''); }
+      else if (raw.includes('(ORIC') || raw.includes('(')) { l = raw.split(' (')[0]; k = (await isContract(a)) ? 'contract' : 'wallet'; }
+      else if (await isContract(a)) k = 'contract';
+      if (a.endsWith('dead')) { k = 'burn'; l = 'burn address'; }
+      info[a] = { ...(info[a] || {}), k: info[a]?.m ? 'miner' : k, l, m: info[a]?.m || 0 };
+      fresh.labels[a] = info[a];
+    } catch { /* retry later */ labelQ.add(a); break; }
+  }
+}
+const need = (a) => { if (!info[a] && !labelQ.has(a)) labelQ.add(a); };
+
+// ---------- block processing ----------
+const decCache = new Map();
+async function dec(token) {
+  if (decCache.has(token)) return decCache.get(token);
+  let d = 18, sym = null;
+  try { const m = await tokenMeta(token); d = m.decimals; sym = m.symbol; } catch { /* default */ }
+  const v = { d, sym }; decCache.set(token, v);
+  if (!info[token]?.l && sym) { info[token] = { ...(info[token] || {}), k: 'token', l: sym }; fresh.labels[token] = info[token]; }
+  return v;
+}
+const num = (raw, d) => Number(formatUnits(BigInt(raw), d));
+
+async function fetchRange(from, to) {                   // inclusive, returns {blocks, ev}
+  const blocks = [], ev = [], tsOf = {};
+  for (let b = from; b <= to; b += 25) {
+    const ps = [];
+    for (let n = b; n <= Math.min(to, b + 24); n++) ps.push(rpc('xcb_getBlockByNumber', [hx(n), true]));
+    for (const blk of await Promise.all(ps)) {
+      if (!blk) continue;
+      const n = Number(blk.number), ts = Number(blk.timestamp), miner = blk.miner.toLowerCase();
+      tsOf[n] = ts;
+      const mi = A(miner); info[miner] = { ...(info[miner] || {}), k: 'miner', m: 1 }; need(miner);
+      blocks.push([n, ts, mi, blk.transactions.length]);
+      for (const t of blk.transactions) {
+        const v = BigInt(t.value || '0x0'), from_ = t.from.toLowerCase(), to_ = t.to ? t.to.toLowerCase() : null;
+        need(from_); if (to_) need(to_);
+        if (!to_) ev.push([ts, n, 'n', A(from_), A(from_), 0, -1, t.hash]);
+        else if (v > 0n) ev.push([ts, n, 'x', A(from_), A(to_), num(v, 18), -1, t.hash]);
+        else if (t.input && t.input !== '0x') ev.push([ts, n, 'c', A(from_), A(to_), 0, -1, t.hash]);
+      }
+    }
+  }
+  for (let b = from; b <= to; b += 5000) {              // token transfers via logs (cheap on the public RPC)
+    const logs = await rpc('xcb_getLogs', [{ fromBlock: hx(b), toBlock: hx(Math.min(to, b + 4999)), topics: [TOPIC_TRANSFER] }]);
+    for (const L of logs || []) {
+      if ((L.topics || []).length < 3) continue;
+      const tok = L.address.toLowerCase(), { d } = await dec(tok), n = Number(L.blockNumber);
+      const f = topicAddr(L.topics[1]), t = topicAddr(L.topics[2]);
+      need(f); need(t); need(tok);
+      ev.push([tsOf[n] || 0, n, 't', A(f), A(t), num(L.data === '0x' ? '0x0' : L.data, d), A(tok), L.transactionHash]);
+    }
+  }
+  // a contract call whose only effect is a token transfer is shown as the transfer
+  const tokTx = new Set(ev.filter((e) => e[2] === 't').map((e) => e[7]));
+  return { blocks, ev: ev.filter((e) => !(e[2] === 'c' && tokTx.has(e[7]))).sort((a, b) => a[1] - b[1]) };
+}
+
+// ---------- live loop, backfill, persistence ----------
+const clients = new Set();
+let fresh = { labels: {} };
+function push(blocks, ev) {
+  const labels = fresh.labels; fresh = { labels: {} };
+  if (!clients.size) return;
+  const msg = `data: ${JSON.stringify({ blocks, ev: ev.map(pub), labels: pubLabels(labels), addrs: addrSlice(blocks, ev), px: latest('xcb') })}\n\n`;
+  for (const c of clients) c.write(msg);
+}
+const pub = (e) => [e[0], e[1], e[2], e[3], e[4], +(+e[5]).toPrecision(6), e[6], e[7].slice(0, 18)];
+const pubLabels = (o) => Object.fromEntries(Object.entries(o).map(([a, v]) => [idx.get(a), v]).filter(([i]) => i != null));
+function addrSlice(blocks, ev) {
+  const s = new Set(); blocks.forEach((b) => s.add(b[2])); ev.forEach((e) => { s.add(e[3]); s.add(e[4]); if (e[6] >= 0) s.add(e[6]); });
+  return Object.fromEntries([...s].map((i) => [i, st.addrs[i]]));
+}
+
+let busy = false;
+async function tick() {
+  if (busy) return; busy = true;
+  try {
+    const head = Number(await rpc('xcb_blockNumber'));
+    if (!st.head) { st.head = head - 30; st.tail = st.head + 1; }
+    if (head > st.head) {
+      const to = Math.min(head, st.head + 40), r = await fetchRange(st.head + 1, to);
+      st.blocks.push(...r.blocks); st.ev.push(...r.ev); st.head = to;
+      await labelWorker(); push(r.blocks, r.ev);
+    } else await labelWorker();
+  } catch (e) { console.error('[pulse] tick', e.message); }
+  busy = false;
+}
+async function backfill() {
+  const goal = () => st.head - KEEP_BLOCKS;
+  while (st.tail > goal() + 1) {
+    try {
+      const to = st.tail - 1, from = Math.max(goal(), to - 499), r = await fetchRange(from, to);
+      st.blocks.unshift(...r.blocks); st.ev.unshift(...r.ev); st.tail = from;
+      await labelWorker();
+    } catch (e) { console.error('[pulse] backfill', e.message); await new Promise((r) => setTimeout(r, 15000)); }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+function trim() {
+  const min = st.head - KEEP_BLOCKS;
+  if (st.blocks.length && st.blocks[0][0] < min) { st.blocks = st.blocks.filter((b) => b[0] >= min); st.ev = st.ev.filter((e) => e[1] >= min); st.tail = Math.max(st.tail, min); }
+}
+function save() {
+  trim();
+  try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', JSON.stringify({ ...st, info })); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.error('[pulse] save', e.message); }
+}
+let started = false;
+export function startPulse() {
+  if (started || process.env.PULSE_OFF === '1') return; started = true;
+  setInterval(tick, 3000).unref(); tick().then(() => backfill());
+  setInterval(save, 60_000).unref();
+}
+
+// ---------- HTTP ----------
+function history(hours) {
+  const h = Math.min(168, Math.max(1, hours || 24)), since = Date.now() / 1000 - h * 3600;
+  const ev = st.ev.filter((e) => e[0] >= since);
+  const blocks = h <= 24 ? st.blocks.filter((b) => b[1] >= since) : [];
+  const perMiner = {};
+  for (const b of st.blocks) if (b[1] >= since) perMiner[b[2]] = (perMiner[b[2]] || 0) + 1;
+  const used = new Set(); ev.forEach((e) => { used.add(e[3]); used.add(e[4]); if (e[6] >= 0) used.add(e[6]); });
+  blocks.forEach((b) => used.add(b[2])); Object.keys(perMiner).forEach((i) => used.add(+i));
+  const addrs = {}, labels = {};
+  for (const i of used) { const a = st.addrs[i]; addrs[i] = a; if (info[a]) labels[i] = info[a]; }
+  const covered = st.blocks.length ? st.blocks[0][1] : null;
+  return { hours: h, now: Math.floor(Date.now() / 1000), head: st.head, from: covered, blocks, perMiner, ev: ev.map(pub), addrs, labels, px: latest('xcb') };
+}
+
+let pageCache = null;
+export async function handlePulse(req, res, url) {
+  const host = String(req.headers.host || '');
+  const p = host.startsWith('pulse.') && !url.pathname.startsWith('/pulse') ? '/pulse' + (url.pathname === '/' ? '' : url.pathname) : url.pathname;
+  if (!p.startsWith('/pulse')) return false;
+  if (p === '/pulse' || p === '/pulse/') {
+    if (!pageCache || process.env.PULSE_DEV === '1') pageCache = fs.readFileSync(PAGE, 'utf8');
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' }); res.end(pageCache); return true;
+  }
+  if (p === '/pulse/api/history') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'max-age=5' });
+    res.end(JSON.stringify(history(Number(url.searchParams.get('h'))))); return true;
+  }
+  if (p === '/pulse/api/stream') {
+    if (clients.size > 500) { res.writeHead(503); res.end(); return true; }
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'access-control-allow-origin': '*', 'x-accel-buffering': 'no' });
+    res.write(`retry: 5000\ndata: ${JSON.stringify({ hello: st.head })}\n\n`);
+    clients.add(res); const ka = setInterval(() => res.write(': ka\n\n'), 25000);
+    req.on('close', () => { clients.delete(res); clearInterval(ka); });
+    return true;
+  }
+  return false;
+}

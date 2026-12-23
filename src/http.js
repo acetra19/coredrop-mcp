@@ -19,6 +19,7 @@ import { handleRaiders } from './raiders.js';
 import { handleOracle } from './oracle.js';
 import { handleHook } from './hook.js';
 import { handleCards } from './cards.js';
+import { handlePulse, startPulse } from './pulse.js';
 
 const PORT = Number(process.env.PORT || 3480);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -86,6 +87,7 @@ const srv = http.createServer(async (req, res) => {
     res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization, mcp-session-id, mcp-protocol-version, *', 'access-control-allow-methods': 'POST, GET, OPTIONS' });
     return res.end();
   }
+  if ((url.pathname.startsWith('/pulse') || String(req.headers.host || '').startsWith('pulse.')) && await handlePulse(req, res, url)) return;
   if (url.pathname === '/health') return send(res, 200, { ok: true, version: SERVER_INFO.version });
   if (url.pathname === '/' && req.method === 'GET') return send(res, 200, LANDING, 'text/html; charset=utf-8');
   if ((req.method === 'GET' || req.method === 'HEAD') && MEDIA[url.pathname]) return sendMedia(req, res, MEDIA[url.pathname]);
@@ -154,4 +156,4 @@ const srv = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null });
   }
 });
-srv.listen(PORT, HOST, () => console.log(`coredrop-mcp listening on http://${HOST}:${PORT}/mcp`));
+srv.listen(PORT, HOST, () => { console.log(`coredrop-mcp listening on http://${HOST}:${PORT}/mcp`); startPulse(); });

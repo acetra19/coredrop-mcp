@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Core Pulse – live map of the Core Blockchain</title>
+<meta name="description" content="Every block, every transfer on the Core Blockchain, live in 3D. Time-lapse of the last hour, day or week.">
+<meta property="og:title" content="Core Pulse – the Core Blockchain, live in 3D">
+<meta property="og:description" content="Every block, every transfer, live. Time-lapse of the last hour, day or week.">
+<meta property="og:image" content="https://mcp.coredrop.fun/og.jpg">
+<link rel="icon" href="https://mcp.coredrop.fun/logos/dockie-32.png">
+<style>
+@font-face{font-family:Orb;src:url(https://mcp.coredrop.fun/fonts/orbitron.ttf)}
+@font-face{font-family:Mono;src:url(https://mcp.coredrop.fun/fonts/sharetechmono.ttf)}
+:root{--c:#19f0ff;--g:#ffc83d;--m:#ff4fd8;--v:#8a7dff;--t:#3dff9a;--bg:#02040a;--ink:#cfe9ff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:Mono,ui-monospace,monospace;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none}
+.panel{position:absolute;background:linear-gradient(180deg,rgba(6,18,30,.72),rgba(3,8,16,.55));border:1px solid rgba(25,240,255,.18);border-radius:10px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 0 30px rgba(25,240,255,.06) inset}
+#brand{top:16px;left:16px;padding:12px 16px}
+#brand h1{font-family:Orb,sans-serif;font-size:20px;letter-spacing:.18em;color:#fff;text-shadow:0 0 12px var(--c)}
+#brand h1 b{color:var(--c)}
+#brand p{font-size:11px;opacity:.65;margin-top:4px;letter-spacing:.04em}
+#live{display:inline-flex;align-items:center;gap:6px;font-size:11px;margin-top:8px;color:var(--c)}
+#live i{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c);animation:bl 1.6s infinite}
+@keyframes bl{50%{opacity:.25}}
+#stats{top:16px;right:16px;padding:12px 16px;min-width:220px;text-align:right}
+#stats .big{font-family:Orb,sans-serif;font-size:22px;color:#fff;letter-spacing:.06em}
+#stats .row{display:flex;justify-content:space-between;gap:18px;font-size:12px;margin-top:5px}
+#stats .row span:first-child{opacity:.55}
+#since{font-size:11px;opacity:.7;margin-top:2px}
+#modes{bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;pointer-events:auto}
+#modes button{background:none;border:0;color:var(--ink);font-family:Orb,sans-serif;font-size:12px;letter-spacing:.14em;padding:9px 14px;border-radius:7px;cursor:pointer;opacity:.6}
+#modes button.on{background:rgba(25,240,255,.14);color:#fff;opacity:1;box-shadow:0 0 14px rgba(25,240,255,.25) inset}
+#clock{bottom:74px;left:50%;transform:translateX(-50%);padding:6px 14px;font-size:12px;display:none;white-space:nowrap}
+#clock .bar{height:2px;background:rgba(255,255,255,.12);margin-top:5px;border-radius:2px;overflow:hidden}
+#clock .bar i{display:block;height:100%;width:0;background:var(--c);box-shadow:0 0 8px var(--c)}
+#feed{left:16px;bottom:18px;width:min(380px,calc(100vw - 32px));padding:8px 10px;max-height:40vh;overflow:hidden}
+#feed .ev{font-size:12px;line-height:1.35;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.05);display:flex;gap:8px;align-items:flex-start;animation:in .5s ease-out}
+#feed .ev:last-child{border:0}
+#feed .dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:4px}
+#feed .ev small{opacity:.5;display:block;font-size:10px}
+#feed h3{font-family:Orb,sans-serif;font-size:10px;letter-spacing:.2em;opacity:.55;margin:2px 4px 4px;font-weight:400}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+#legend{right:16px;bottom:18px;padding:10px 12px;font-size:11px;line-height:1.75}
+#legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+#tip{position:fixed;pointer-events:none;padding:8px 11px;font-size:12px;display:none;z-index:5;max-width:280px}
+#tip b{color:#fff;font-weight:400;font-family:Orb,sans-serif;font-size:12px;letter-spacing:.05em}
+#tip div{opacity:.7;margin-top:3px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-family:Orb,sans-serif;letter-spacing:.3em;font-size:13px;color:var(--c);transition:opacity 1s;background:var(--bg)}
+#foot{position:absolute;top:16px;left:50%;transform:translateX(-50%);font-size:10px;opacity:.4;letter-spacing:.2em;pointer-events:auto}
+#foot a{color:inherit}
+@media (max-width:760px){
+  #brand{padding:9px 12px}#brand h1{font-size:15px}#brand p{display:none}
+  #stats{padding:9px 12px;min-width:0}#stats .big{font-size:16px}#stats .row{font-size:11px}#stats .hide{display:none}
+  #legend{display:none}#foot{display:none}
+  #feed{bottom:76px;max-height:22vh}#feed .ev:nth-child(n+4){display:none}
+  #modes{bottom:14px}#modes button{padding:9px 11px;font-size:11px}
+  #clock{bottom:auto;top:96px}
+}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="load">SYNCING WITH CORE…</div>
+<div id="hud">
+  <div id="brand" class="panel"><h1>CORE <b>PULSE</b></h1><p>The Core Blockchain, live. Every block, every transfer.</p><div id="live"><i></i><span id="mode-l">LIVE</span></div></div>
+  <div id="foot">BUILT ON PUBLIC CORE DATA · <a href="https://coredrop.fun" target="_blank" rel="noopener">COREDROP.FUN</a></div>
+  <div id="stats" class="panel">
+    <div class="big">#<span id="blk">–</span></div><div id="since">waiting for the next block…</div>
+    <div class="row"><span>transactions 24h</span><span id="s-tx">–</span></div>
+    <div class="row"><span>XCB moved 24h</span><span id="s-xcb">–</span></div>
+    <div class="row hide"><span>active addresses 24h</span><span id="s-act">–</span></div>
+    <div class="row hide"><span>blocks 24h · miners</span><span id="s-min">–</span></div>
+    <div class="row"><span>XCB price</span><span id="s-px">–</span></div>
+  </div>
+  <div id="feed" class="panel"><h3>LATEST MOVEMENTS</h3></div>
+  <div id="clock" class="panel"><span id="clock-t"></span><div class="bar"><i id="clock-b"></i></div></div>
+  <div id="modes" class="panel"><button data-m="live" class="on">LIVE</button><button data-m="1">1H</button><button data-m="24">24H</button><button data-m="168">7D</button></div>
+  <div id="legend" class="panel">
+    <div><i style="background:#fff;box-shadow:0 0 8px #9fd8ff"></i>new block / miner</div>
+    <div><i style="background:var(--c)"></i>XCB transfer</div>
+    <div><i style="background:var(--g)"></i>dOckie</div>
+    <div><i style="background:var(--t)"></i>CTN</div>
+    <div><i style="background:var(--m)"></i>other tokens</div>
+    <div><i style="background:var(--v)"></i>contract call</div>
+  </div>
+</div>
+<div id="tip" class="panel"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const api = (p) => '/pulse/api' + p;
+const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', CTN = 'cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c';
+const COL = { x: 0x19f0ff, dockie: 0xffc83d, ctn: 0x3dff9a, tok: 0xff4fd8, c: 0x8a7dff, n: 0xffffff, mine: 0xbfe6ff };
+const mobile = matchMedia('(max-width:760px)').matches;
+const $ = (id) => document.getElementById(id);
+const short = (a) => a ? a.slice(0, 6) + '…' + a.slice(-4) : '?';
+const fmt = (v) => v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : v >= 100 ? v.toFixed(0) : v >= 1 ? v.toFixed(2) : v.toPrecision(2);
+
+// ---------------------------------------------------------------- renderer, scene, bloom
+const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x02040a, 0.0028);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.5, 3000);
+camera.position.set(0, 90, mobile ? 420 : 330);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06; controls.autoRotate = true; controls.autoRotateSpeed = 0.35;
+controls.minDistance = 40; controls.maxDistance = 900;
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight).multiplyScalar(mobile ? 0.5 : 1), 1.15, 0.55, 0.12);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+
+// ---------------------------------------------------------------- matrix rain (glyph points on a far cylinder)
+const glyphTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512); g.font = 'bold 48px monospace'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  const ch = '0123456789ABCDEFｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜｦﾝXCB';
+  for (let i = 0; i < 64; i++) g.fillText(ch[i % ch.length], (i % 8) * 64 + 32, Math.floor(i / 8) * 64 + 34);
+  const t = new THREE.CanvasTexture(c); return t;
+})();
+const RAIN = mobile ? 1400 : 3200;
+{
+  const pos = new Float32Array(RAIN * 3), seed = new Float32Array(RAIN * 2);
+  for (let i = 0; i < RAIN; i++) {
+    const col = Math.floor(Math.random() * 180), a = (col / 180) * Math.PI * 2, r = 700 + Math.random() * 300;
+    pos.set([Math.cos(a) * r, 0, Math.sin(a) * r], i * 3); seed.set([Math.random(), Math.random()], i * 2);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('seed', new THREE.BufferAttribute(seed, 2));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { t: { value: 0 }, tex: { value: glyphTex } },
+    vertexShader: `attribute vec2 seed; uniform float t; varying float vA; varying float vG;
+      void main(){ vec3 p=position; float sp=8.0+seed.x*22.0; p.y=mod(seed.y*900.0 - t*sp, 900.0)-450.0;
+        vA=0.25+0.75*fract(seed.x*13.7+t*0.05); vG=floor(fract(seed.y*7.3+floor(t*2.0+seed.x*10.0)*0.137)*64.0);
+        vec4 mv=modelViewMatrix*vec4(p,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=900.0/-mv.z*7.0; }`,
+    fragmentShader: `uniform sampler2D tex; varying float vA; varying float vG;
+      void main(){ vec2 uv=(vec2(mod(vG,8.0), 7.0-floor(vG/8.0))+vec2(gl_PointCoord.x,1.0-gl_PointCoord.y))/8.0;
+        float g=texture2D(tex,uv).r; if(g<0.1) discard; gl_FragColor=vec4(vec3(0.05,0.55,0.45)*g*vA*0.55,1.0); }`,
+  });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts); scene.userData.rain = mat;
+}
+// faint polar grid under everything
+{
+  const g = new THREE.PolarGridHelper(260, 24, 10, 128, 0x0f3a4a, 0x0a2230); g.position.y = -70;
+  g.material.transparent = true; g.material.opacity = 0.35; scene.add(g);
+}
+
+// ---------------------------------------------------------------- the Core in the middle
+const coreGrp = new THREE.Group(); scene.add(coreGrp);
+const coreWire = new THREE.Mesh(new THREE.IcosahedronGeometry(11, 1), new THREE.MeshBasicMaterial({ color: 0x19f0ff, wireframe: true, transparent: true, opacity: 0.7 }));
+const coreIn = new THREE.Mesh(new THREE.IcosahedronGeometry(6.5, 3), new THREE.MeshBasicMaterial({ color: 0x0b7d96 }));
+const coreHalo = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, uniforms: { k: { value: 0.4 } },
+  vertexShader: `varying vec3 n; varying vec3 v; void main(){ n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); v=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+  fragmentShader: `uniform float k; varying vec3 n; varying vec3 v; void main(){ float f=pow(1.0-abs(dot(n,v)),2.2); gl_FragColor=vec4(vec3(0.1,0.9,1.0)*f*k,1.0); }`,
+}));
+coreGrp.add(coreWire, coreIn, coreHalo);
+const rings = [];
+function shock(color = 0xbfe6ff, size = 1) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.scale.setScalar(12); scene.add(m); rings.push({ m, t: 0, size });
+}
+
+// ---------------------------------------------------------------- nodes
+const N = new Map();      // idx -> node
+let ADDR = {}, LAB = {};
+const kindOf = (i) => (LAB[i]?.k) || 'wallet';
+const nameOf = (i) => {
+  const L = LAB[i], a = ADDR[i];
+  if (a === DOCKIE) return 'dOckie';
+  if (a === CTN) return 'CTN';
+  if (L?.l) return L.l;
+  if (L?.k === 'miner') return 'miner ' + short(a);
+  return short(a);
+};
+const tokColor = (i) => ADDR[i] === DOCKIE ? COL.dockie : ADDR[i] === CTN ? COL.ctn : COL.tok;
+const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+
+const SHAPE = {
+  token: () => new THREE.OctahedronGeometry(1, 0), pool: () => new THREE.TorusGeometry(1, 0.28, 8, 24),
+  contract: () => new THREE.BoxGeometry(1.3, 1.3, 1.3), miner: () => new THREE.TetrahedronGeometry(1.2, 0), burn: () => new THREE.OctahedronGeometry(1, 0), zero: () => new THREE.OctahedronGeometry(1, 0),
+};
+const wallGeo = new THREE.SphereGeometry(1, 10, 8);
+const MAXW = 6000;
+const wallMesh = new THREE.InstancedMesh(wallGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), MAXW);
+wallMesh.count = 0; wallMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(wallMesh);
+const wallCol = new THREE.Color();
+const labelLayer = [];
+
+function node(i) {
+  if (N.has(i)) return N.get(i);
+  const k = kindOf(i), n = { i, k, deg: 0, vol: 0, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), flash: 0, nb: new Map(), blocks: 0 };
+  N.set(i, n); return n;
+}
+function ensureMesh(n) {
+  if (n.mesh || n.k === 'wallet') return;
+  const col = n.k === 'token' ? tokColor(n.i) : n.k === 'pool' ? 0x7ff7ff : n.k === 'miner' ? 0x7fc8ff : n.k === 'burn' ? 0xff6a3d : n.k === 'zero' ? 0x8899aa : 0x8a7dff;
+  const m = new THREE.Mesh((SHAPE[n.k] || SHAPE.contract)(), new THREE.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: 0.95 }));
+  const inner = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: col }));
+  m.add(inner); m.userData.n = n; n.mesh = m; n.col = new THREE.Color(col); scene.add(m);
+}
+
+// layout: hubs get a small force simulation; leaf wallets orbit their main counterparty
+let hubs = [];
+function layout() {
+  const arr = [...N.values()];
+  arr.forEach((n) => { n.deg = n.nb.size; });
+  const miners = arr.filter((n) => n.k === 'miner').sort((a, b) => b.blocks - a.blocks);
+  miners.forEach((n, j) => { const a = (j / Math.max(1, miners.length)) * Math.PI * 2; n.tgt.set(Math.cos(a) * 175, 20 * Math.sin(a * 3), Math.sin(a) * 175); });
+  hubs = arr.filter((n) => n.k !== 'miner' && (n.k !== 'wallet' || n.deg >= 4)).sort((a, b) => b.deg - a.deg).slice(0, 90);
+  const isHub = new Set(hubs);
+  hubs.forEach((n) => { if (n.tgt.lengthSq() === 0) { const h = hash(ADDR[n.i] || String(n.i)), g = hash('y' + ADDR[n.i]); n.tgt.set(Math.cos(h * 6.283) * 70, (g - 0.5) * 60, Math.sin(h * 6.283) * 70); } });
+  for (let it = 0; it < 220; it++) {
+    for (const a of hubs) {
+      const f = new THREE.Vector3().copy(a.tgt).multiplyScalar(-0.012);        // pull to centre
+      for (const b of hubs) if (a !== b) {
+        const d = new THREE.Vector3().subVectors(a.tgt, b.tgt), l = Math.max(4, d.length());
+        f.addScaledVector(d, 900 / (l * l * l));                                  // repel
+        const w = a.nb.get(b.i); if (w) f.addScaledVector(d, -0.004 * Math.min(8, w)); // attract linked
+      }
+      if (a.tgt.length() < 34) f.addScaledVector(a.tgt.clone().normalize(), 0.8); // keep clear of the Core
+      a.tgt.addScaledVector(f, 1.2);
+      a.tgt.y *= 0.985;
+    }
+  }
+  for (const n of arr) {
+    if (n.k === 'miner' || isHub.has(n)) continue;
+    let best = null, bw = 0;
+    for (const [j, w] of n.nb) { const m = N.get(j); if (m && isHub.has(m) && w > bw) { best = m; bw = w; } }
+    const h = hash(ADDR[n.i] || String(n.i)), g = hash('z' + ADDR[n.i]);
+    const th = h * Math.PI * 2, ph = Math.acos(2 * g - 1);
+    if (best) {
+      const r = 7 + Math.sqrt(best.deg) * 2.1 + hash('r' + ADDR[n.i]) * 6;
+      n.tgt.set(best.tgt.x + r * Math.sin(ph) * Math.cos(th), best.tgt.y + r * Math.cos(ph) * 0.7, best.tgt.z + r * Math.sin(ph) * Math.sin(th));
+    } else {
+      const r = 120 + g * 60; n.tgt.set(r * Math.cos(th), (h - 0.5) * 70, r * Math.sin(th));
+    }
+  }
+  for (const n of arr) { if (n.pos.lengthSq() === 0) n.pos.copy(n.tgt).multiplyScalar(0.2); ensureMesh(n); }
+  buildEdges(); buildLabels();
+}
+
+// faint historic links
+let edgeLines = null;
+function buildEdges() {
+  if (edgeLines) { scene.remove(edgeLines); edgeLines.geometry.dispose(); }
+  const pos = [], col = [], seen = new Set(), c = new THREE.Color();
+  for (const n of N.values()) for (const [j, w] of n.nb) {
+    const key = n.i < j ? n.i + ':' + j : j + ':' + n.i; if (seen.has(key)) continue; seen.add(key);
+    const m = N.get(j); if (!m) continue;
+    pos.push(n.tgt.x, n.tgt.y, n.tgt.z, m.tgt.x, m.tgt.y, m.tgt.z);
+    c.set(n.ecol?.get(j) ?? COL.x).multiplyScalar(Math.min(0.32, 0.05 + w * 0.02)); col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  edgeLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  scene.add(edgeLines);
+}
+// floating labels for the biggest hubs
+function buildLabels() {
+  labelLayer.forEach((s) => scene.remove(s)); labelLayer.length = 0;
+  const top = [...N.values()].filter((n) => n.k !== 'wallet' || n.deg >= 12).sort((a, b) => (b.deg + b.blocks / 20) - (a.deg + a.blocks / 20)).slice(0, mobile ? 8 : 16);
+  for (const n of top) {
+    const txt = nameOf(n.i), c = document.createElement('canvas'), g = c.getContext('2d');
+    const f = n.k === 'token' || n.k === 'pool' ? '600 50px Orb, sans-serif' : '44px Mono, monospace';
+    g.font = f; const w = Math.ceil(g.measureText(txt).width) + 40; c.width = w; c.height = 96;
+    g.font = f; g.fillStyle = 'rgba(225,242,255,.95)'; g.textAlign = 'center'; g.shadowColor = 'rgba(25,240,255,.8)'; g.shadowBlur = 12; g.fillText(txt, w / 2, 62);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.75 }));
+    s.userData.w = w;
+    s.scale.set(w / 96 * 6.2, 6.2, 1); s.userData.n = n; scene.add(s); labelLayer.push(s);
+  }
+}
+
+// ---------------------------------------------------------------- events -> nodes
+let EV = [], BLOCKS = [], PER = {};
+function evColor(e) { return e[2] === 'x' ? COL.x : e[2] === 't' ? tokColor(e[6]) : e[2] === 'n' ? COL.n : COL.c; }
+function addEventToGraph(e) {
+  const a = node(e[3]), b = node(e[4]); const col = evColor(e);
+  if (e[3] === e[4]) return;
+  a.nb.set(b.i, (a.nb.get(b.i) || 0) + 1); b.nb.set(a.i, (b.nb.get(a.i) || 0) + 1);
+  (a.ecol ??= new Map()).set(b.i, col); (b.ecol ??= new Map()).set(a.i, col);
+  if (e[2] === 't' && e[6] >= 0) node(e[6]);
+  if (e[2] === 'x') { a.vol += e[5]; b.vol += e[5]; }
+}
+
+// ---------------------------------------------------------------- comets
+const comets = [];
+const TRAIL = 16;
+const cometGeo = new THREE.BufferGeometry();
+const MAXC = 400;
+const cPos = new Float32Array(MAXC * TRAIL * 3), cCol = new Float32Array(MAXC * TRAIL * 3), cSz = new Float32Array(MAXC * TRAIL);
+cometGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3)); cometGeo.setAttribute('color', new THREE.BufferAttribute(cCol, 3)); cometGeo.setAttribute('sz', new THREE.BufferAttribute(cSz, 1));
+const cometPts = new THREE.Points(cometGeo, new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+  vertexShader: `attribute float sz; varying vec3 vC; void main(){ vC=color; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv; gl_PointSize=sz*300.0/-mv.z; }`,
+  fragmentShader: `varying vec3 vC; void main(){ float d=length(gl_PointCoord-0.5); if(d>0.5) discard; float a=smoothstep(0.5,0.0,d); gl_FragColor=vec4(vC*a*1.6,1.0); }`,
+}));
+cometPts.frustumCulled = false; scene.add(cometPts);
+function fire(e, dur = 2.2) {
+  const a = N.get(e[3]), b = N.get(e[4]); if (!a || !b || a === b) return;
+  if (comets.length >= MAXC) comets.shift();
+  const size = e[2] === 'x' ? Math.min(3.2, 1.2 + Math.log10(1 + e[5]) * 0.6) : e[2] === 't' ? 2.2 : 1.4;
+  comets.push({ a, b, t: 0, dur, col: new THREE.Color(evColor(e)), size, lift: 10 + a.pos.distanceTo(b.pos) * 0.25 });
+}
+function beam(minerIdx) {
+  const m = N.get(minerIdx); if (!m) return;
+  m.flash = 1; m.blocks++;
+  comets.push({ a: m, b: { pos: new THREE.Vector3() }, t: 0, dur: 1.1, col: new THREE.Color(COL.mine), size: 2.6, lift: 18 });
+  shock(0x9fd8ff); corePulse = 1;
+}
+const bez = (p0, p1, lift, t, out) => {
+  const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2 + lift, mz = (p0.z + p1.z) / 2, u = 1 - t;
+  return out.set(u * u * p0.x + 2 * u * t * mx + t * t * p1.x, u * u * p0.y + 2 * u * t * my + t * t * p1.y, u * u * p0.z + 2 * u * t * mz + t * t * p1.z);
+};
+
+// ---------------------------------------------------------------- feed (plain language)
+const feed = $('feed');
+function say(e) {
+  const from = nameOf(e[3]), to = nameOf(e[4]);
+  let what;
+  if (e[2] === 'x') what = `<b>${from}</b> sent <b>${fmt(e[5])} XCB</b> to <b>${to}</b>`;
+  else if (e[2] === 't') {
+    const sym = nameOf(e[6]);
+    what = kindOf(e[4]) === 'pool' ? `<b>${from}</b> put <b>${fmt(e[5])} ${sym}</b> into the ${to}` : kindOf(e[3]) === 'pool' ? `the ${from} paid out <b>${fmt(e[5])} ${sym}</b> to <b>${to}</b>`
+      : kindOf(e[4]) === 'burn' ? `<b>${from}</b> burned <b>${fmt(e[5])} ${sym}</b> 🔥` : `<b>${from}</b> sent <b>${fmt(e[5])} ${sym}</b> to <b>${to}</b>`;
+  } else if (e[2] === 'n') what = `<b>${from}</b> deployed a new contract`;
+  else what = `<b>${from}</b> called contract <b>${to}</b>`;
+  const d = document.createElement('div'); d.className = 'ev';
+  const c = '#' + new THREE.Color(evColor(e)).getHexString();
+  const ago = new Date(e[0] * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  d.innerHTML = `<span class="dot" style="background:${c};box-shadow:0 0 8px ${c}"></span><span>${what}<small>block ${e[1].toLocaleString('en')} · ${ago}</small></span>`;
+  feed.insertBefore(d, feed.children[1] || null);
+  while (feed.children.length > 7) feed.lastChild.remove();
+}
+
+// ---------------------------------------------------------------- data loading
+let head = 0, lastBlockTs = 0, mode = 'live', replay = null, px = null;
+async function load(hours) {
+  const r = await (await fetch(api('/history?h=' + hours))).json();
+  Object.assign(ADDR, r.addrs); Object.assign(LAB, r.labels); px = r.px ?? px;
+  return r;
+}
+function resetGraph() {
+  for (const n of N.values()) if (n.mesh) scene.remove(n.mesh);
+  N.clear(); comets.length = 0;
+}
+function statsFrom(r) {
+  const tx = new Set(), act = new Set(); let xcb = 0;
+  for (const e of r.ev) { tx.add(e[7]); act.add(e[3]); act.add(e[4]); if (e[2] === 'x') xcb += e[5]; }
+  $('s-tx').textContent = tx.size.toLocaleString('en'); $('s-xcb').textContent = fmt(xcb);
+  $('s-act').textContent = act.size.toLocaleString('en');
+  const nb = r.blocks.length || Object.values(r.perMiner).reduce((s, v) => s + v, 0);
+  $('s-min').textContent = nb.toLocaleString('en') + ' · ' + Object.keys(r.perMiner).length;
+  $('s-px').textContent = px ? '$' + px.toFixed(4) : '–';
+}
+function buildFrom(r) {
+  resetGraph();
+  for (const [i, c] of Object.entries(r.perMiner)) { const n = node(+i); n.k = 'miner'; n.blocks = c; }
+  for (const e of r.ev) addEventToGraph(e);
+  layout();
+}
+
+async function goLive() {
+  mode = 'live'; replay = null; $('clock').style.display = 'none'; $('mode-l').textContent = 'LIVE';
+  const r = await load(24); EV = r.ev; BLOCKS = r.blocks; PER = r.perMiner;
+  head = r.head; lastBlockTs = r.blocks.length ? r.blocks[r.blocks.length - 1][1] : 0;
+  $('blk').textContent = head.toLocaleString('en'); statsFrom(r); buildFrom(r);
+  feed.querySelectorAll('.ev').forEach((x) => x.remove());
+  r.ev.slice(-6).forEach(say);
+}
+async function goReplay(hours) {
+  mode = 'replay'; $('mode-l').textContent = 'TIME-LAPSE ' + (hours === 168 ? '7 DAYS' : hours + 'H');
+  const r = await load(hours); statsFrom(r); buildFrom(r);
+  for (const n of N.values()) { n.vis = 0; }
+  const t1 = r.now, t0 = t1 - hours * 3600;
+  replay = { r, t0, t1, i: 0, bi: 0, start: performance.now(), dur: 60000, hours };
+  $('clock').style.display = 'block';
+  feed.querySelectorAll('.ev').forEach((x) => x.remove());
+}
+document.querySelectorAll('#modes button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('#modes button').forEach((x) => x.classList.toggle('on', x === b));
+  const m = b.dataset.m; m === 'live' ? goLive() : goReplay(+m);
+});
+
+function liveStream() {
+  const es = new EventSource(api('/stream'));
+  es.onmessage = (m) => {
+    const d = JSON.parse(m.data); if (d.hello) return;
+    Object.assign(ADDR, d.addrs || {}); Object.assign(LAB, d.labels || {}); if (d.px) px = d.px;
+    if (mode !== 'live') return;
+    let added = false;
+    for (const b of d.blocks) {
+      head = Math.max(head, b[0]); lastBlockTs = b[1];
+      if (!N.has(b[2])) { const n = node(b[2]); n.k = 'miner'; added = true; }
+      setTimeout(() => beam(b[2]), Math.random() * 600);
+    }
+    for (const e of d.ev) {
+      if (!N.has(e[3]) || !N.has(e[4])) added = true;
+      addEventToGraph(e); EV.push(e);
+    }
+    if (added) layout();
+    d.ev.forEach((e, k) => setTimeout(() => { fire(e, 2.6); say(e); focusOn(N.get(e[4])); }, 700 + k * 350));
+    $('blk').textContent = head.toLocaleString('en');
+  };
+}
+
+// camera nudges towards live action while the visitor is not dragging
+let lastUser = 0, focus = null;
+controls.addEventListener('start', () => { lastUser = performance.now(); focus = null; });
+function focusOn(n) { if (!n || performance.now() - lastUser < 10000 || mode !== 'live') return; focus = { n, until: performance.now() + 4500 }; }
+
+// ---------------------------------------------------------------- hover tooltip
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = $('tip');
+addEventListener('pointermove', (ev) => {
+  mouse.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const meshes = [...N.values()].filter((n) => n.mesh).map((n) => n.mesh);
+  let hit = ray.intersectObjects(meshes, false)[0]?.object?.userData.n;
+  if (!hit) { const w = ray.intersectObject(wallMesh)[0]; if (w) hit = wallIndex[w.instanceId]; }
+  if (!hit) { tip.style.display = 'none'; document.body.style.cursor = ''; return; }
+  document.body.style.cursor = 'pointer';
+  const k = hit.k === 'wallet' ? 'wallet' : hit.k, extra = hit.k === 'miner' ? `${hit.blocks} blocks mined in this window` : `${hit.deg} counterparties${hit.vol ? ' · ' + fmt(hit.vol) + ' XCB moved' : ''}`;
+  tip.innerHTML = `<b>${nameOf(hit.i)}</b><div>${k} · ${short(ADDR[hit.i])}</div><div>${extra}</div>`;
+  tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 290, ev.clientX + 14) + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+});
+
+// ---------------------------------------------------------------- frame loop
+let corePulse = 0, wallIndex = [];
+const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3();
+const clock = new THREE.Clock();
+let slow = 0, tier = 0;
+function adapt(raw) {                       // weak GPU: lower resolution, then drop bloom
+  slow = raw > 0.045 ? slow + raw : Math.max(0, slow - raw * 0.5);
+  if (slow > 2.5 && tier < 2) {
+    tier++; slow = 0;
+    if (tier === 1) { renderer.setPixelRatio(1); composer.setPixelRatio?.(1); bloom.resolution.multiplyScalar(0.5); }
+    if (tier === 2) { bloom.enabled = false; }
+  }
+}
+function frame() {
+  const raw = clock.getDelta(), dt = Math.min(0.05, raw), t = clock.elapsedTime;
+  if (t > 1.5) adapt(raw);
+  scene.userData.rain.uniforms.t.value = t;
+
+  // replay driver
+  if (replay) {
+    const k = Math.min(1, (performance.now() - replay.start) / replay.dur), now = replay.t0 + (replay.t1 - replay.t0) * k, R = replay.r;
+    while (replay.i < R.ev.length && R.ev[replay.i][0] <= now) {
+      const e = R.ev[replay.i++]; const a = N.get(e[3]), b = N.get(e[4]); if (a) a.vis = 1; if (b) b.vis = 1;
+      if (comets.length < MAXC - 20) fire(e, replay.hours === 1 ? 1.8 : 1.2);
+      if (replay.i % (replay.hours === 1 ? 1 : replay.hours === 24 ? 4 : 12) === 0) say(e);
+    }
+    if (replay.hours === 1) while (replay.bi < R.blocks.length && R.blocks[replay.bi][1] <= now) { const b = R.blocks[replay.bi++]; beam(b[2]); $('blk').textContent = b[0].toLocaleString('en'); }
+    else if (Math.random() < dt * 3) { const ms = [...N.values()].filter((n) => n.k === 'miner'); if (ms.length) { const m = ms[Math.floor(Math.random() * ms.length)]; m.flash = 1; corePulse = 0.6; } }
+    const d = new Date(now * 1000);
+    $('clock-t').textContent = d.toLocaleString([], { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('clock-b').style.width = (k * 100) + '%';
+    if (k >= 1) { replay.start = performance.now() + 2500; replay.i = 0; replay.bi = 0; for (const n of N.values()) n.vis = 0; }
+  }
+
+  // block timer
+  if (mode === 'live' && lastBlockTs) { const s = Math.max(0, Math.floor(Date.now() / 1000 - lastBlockTs)); $('since').textContent = `last block ${s}s ago`; }
+
+  // core
+  corePulse = Math.max(0, corePulse - dt * 1.4);
+  coreWire.rotation.y += dt * 0.25; coreWire.rotation.x += dt * 0.08; coreIn.rotation.y -= dt * 0.4;
+  const cs = 1 + 0.06 * Math.sin(t * 1.4) + corePulse * 0.35; coreGrp.scale.setScalar(cs);
+  coreHalo.material.uniforms.k.value = 0.35 + corePulse * 1.4;
+  coreWire.material.color.setHSL(0.52, 1, 0.5 + corePulse * 0.3);
+  for (let j = rings.length - 1; j >= 0; j--) {
+    const r = rings[j]; r.t += dt; const k = r.t / 2.4;
+    r.m.scale.setScalar(12 + k * 230 * r.size); r.m.material.opacity = 0.7 * (1 - k) ** 2;
+    if (k >= 1) { scene.remove(r.m); r.m.geometry.dispose(); rings.splice(j, 1); }
+  }
+
+  // nodes ease to targets, gentle drift
+  let wi = 0; wallIndex = [];
+  for (const n of N.values()) {
+    n.pos.lerp(n.tgt, 1 - Math.pow(0.02, dt));
+    n.flash = Math.max(0, n.flash - dt * 1.2);
+    const vis = mode === 'replay' ? (n.vis ? 1 : n.k === 'miner' ? 1 : 0.12) : 1;
+    const bob = Math.sin(t * 0.6 + n.i) * 0.6;
+    if (n.mesh) {
+      const base = n.k === 'miner' ? 1.8 + Math.min(3.2, Math.sqrt(n.blocks) * 0.06) : n.k === 'token' || n.k === 'pool' ? 2.6 + Math.sqrt(n.deg) * 0.35 : 1.8 + Math.sqrt(n.deg) * 0.25;
+      n.mesh.position.set(n.pos.x, n.pos.y + bob, n.pos.z);
+      n.mesh.scale.setScalar(Math.min(9, base) * (1 + n.flash * 0.6));
+      n.mesh.rotation.y += dt * 0.5; n.mesh.rotation.x += dt * 0.2;
+      n.mesh.material.opacity = 0.25 + 0.7 * vis;
+      n.mesh.children[0].material.color.copy(n.col).multiplyScalar((n.k === 'miner' ? 0.35 : 0.6) + n.flash * 2.5);
+    } else if (wi < MAXW) {
+      const s = (0.55 + Math.min(2.2, Math.sqrt(n.deg) * 0.35)) * (1 + n.flash * 1.5);
+      tmpV.set(n.pos.x, n.pos.y + bob, n.pos.z); tmpS.setScalar(s); tmpM.compose(tmpV, tmpQ, tmpS);
+      wallMesh.setMatrixAt(wi, tmpM);
+      const c = n.ecol ? [...n.ecol.values()][0] : COL.x;
+      wallCol.set(c).multiplyScalar((0.35 + n.flash * 2) * vis + 0.05); wallMesh.setColorAt(wi, wallCol);
+      wallIndex[wi] = n; wi++;
+    }
+  }
+  wallMesh.count = wi; wallMesh.instanceMatrix.needsUpdate = true; if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
+  for (const s of labelLayer) { const n = s.userData.n; s.position.set(n.pos.x, n.pos.y + 9 + (n.mesh ? n.mesh.scale.x : 2), n.pos.z); s.material.opacity = mode === 'replay' && !n.vis && n.k !== 'miner' ? 0.15 : 0.9; }
+  if (edgeLines) edgeLines.material.opacity = mode === 'replay' ? 0.12 : 0.32;
+
+  // comets with trails
+  let ci = 0;
+  for (let j = comets.length - 1; j >= 0; j--) {
+    const c = comets[j]; c.t += dt / c.dur;
+    if (c.t >= 1) { if (c.b.flash !== undefined) c.b.flash = 1; else corePulse = Math.max(corePulse, 0.5); comets.splice(j, 1); continue; }
+    const tt = c.t < 0.5 ? 2 * c.t * c.t : 1 - (-2 * c.t + 2) ** 2 / 2;
+    for (let s = 0; s < TRAIL; s++) {
+      const ts = Math.max(0, tt - s * 0.018); bez(c.a.pos, c.b.pos, c.lift, ts, tmpV);
+      const o = (ci * TRAIL + s); cPos[o * 3] = tmpV.x; cPos[o * 3 + 1] = tmpV.y; cPos[o * 3 + 2] = tmpV.z;
+      const f = (1 - s / TRAIL) ** 1.6; cCol[o * 3] = c.col.r * f; cCol[o * 3 + 1] = c.col.g * f; cCol[o * 3 + 2] = c.col.b * f; cSz[o] = c.size * (1 - s / TRAIL * 0.7);
+    }
+    ci++;
+  }
+  for (let o = ci * TRAIL; o < MAXC * TRAIL; o++) cSz[o] = 0;
+  cometGeo.attributes.position.needsUpdate = true; cometGeo.attributes.color.needsUpdate = true; cometGeo.attributes.sz.needsUpdate = true;
+  cometGeo.setDrawRange(0, Math.max(1, ci * TRAIL));
+
+  // camera focus
+  if (focus && performance.now() < focus.until) controls.target.lerp(focus.n.pos, 1 - Math.pow(0.35, dt));
+  else controls.target.lerp(tmpV.set(0, 0, 0), 1 - Math.pow(0.6, dt));
+  controls.update();
+  composer.render();
+  requestAnimationFrame(frame);
+}
+
+(async () => {
+  try { await goLive(); } catch (e) { $('load').textContent = 'CORE RPC NOT REACHABLE – RETRYING…'; setTimeout(() => location.reload(), 8000); return; }
+  $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1100);
+  liveStream(); frame();
+})();
+</script>
+</body>
+</html>
