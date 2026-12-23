@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rpc, tokenMeta, formatUnits, TOPIC_TRANSFER } from './core.js';
+import { rpc, tokenMeta, formatUnits, callContract, TOPIC_TRANSFER } from './core.js';
 import { label } from './explain.js';
 import { latest } from './feeds.js';
 
@@ -179,6 +179,47 @@ function history(hours) {
   return { hours: h, now: Math.floor(Date.now() / 1000), head: st.head, from: covered, blocks, perMiner, ev: ev.map(pub), addrs, labels, px: latest('xcb') };
 }
 
+// ---------- address details (click on a node) ----------
+const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', CTN = 'cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c';
+const addrCache = new Map(), hitsByIp = new Map();
+setInterval(() => { hitsByIp.clear(); if (addrCache.size > 500) addrCache.clear(); }, 60_000).unref();
+async function details(a) {
+  const c = addrCache.get(a); if (c && Date.now() - c.at < 20_000) return c.v;
+  const i = idx.get(a), mine = [], toks = new Set([DOCKIE, CTN]);
+  let inX = 0, outX = 0, nIn = 0, nOut = 0, first = null, last = null, blocks = 0, flows = 0, flowVol = 0;
+  const cp = new Map();
+  if (i != null) {
+    for (const e of st.ev) {
+      if (e[3] !== i && e[4] !== i && e[6] !== i) continue;
+      mine.push(e); first ??= e[0]; last = e[0];
+      if (e[6] === i && e[3] !== i && e[4] !== i) { flows++; flowVol += +e[5]; cp.set(e[3], (cp.get(e[3]) || 0) + 1); cp.set(e[4], (cp.get(e[4]) || 0) + 1); continue; }
+      const out = e[3] === i, other = out ? e[4] : e[3];
+      if (out) nOut++; else nIn++;
+      if (e[2] === 'x') { if (out) outX += +e[5]; else inX += +e[5]; }
+      if (e[2] === 't' && e[6] >= 0) toks.add(st.addrs[e[6]]);
+      if (other !== i) cp.set(other, (cp.get(other) || 0) + 1);
+    }
+    for (const b of st.blocks) if (b[2] === i) blocks++;
+  }
+  const bal = async (t) => {
+    try { const { d, sym } = await dec(t); const r = await callContract(t, 'balanceOf(address)', [a], ['uint256']); return { token: t, symbol: t === DOCKIE ? 'dOckie' : sym || t.slice(0, 6), amount: num(r.values[0], d) }; } catch { return null; }
+  };
+  const [xcb, code, tokens] = await Promise.all([
+    rpc('xcb_getBalance', [a, 'latest']).then((h) => num(h, 18)).catch(() => null),
+    isContract(a),
+    Promise.all([...toks].slice(0, 8).map(bal)),
+  ]);
+  const name = (j) => { const x = st.addrs[j]; return { i: j, a: x, l: info[x]?.l || null, k: info[x]?.k || 'wallet' }; };
+  const v = {
+    address: a, i, info: info[a] || null, contract: code, xcb, px: latest('xcb'),
+    tokens: tokens.filter((t) => t && t.amount > 0),
+    window: { from: st.blocks[0]?.[1] || null, inXcb: inX, outXcb: outX, txIn: nIn, txOut: nOut, first, last, blocksMined: blocks, transfers: flows, volume: flowVol },
+    counterparties: [...cp.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([j, n]) => ({ ...name(j), n })),
+    recent: mine.slice(-40).reverse().map((e) => ({ ts: e[0], block: e[1], kind: e[2], out: e[3] === i, flow: e[3] !== i && e[4] !== i, from: name(e[3]), to: name(e[4]), other: name(e[3] === i ? e[4] : e[3]), amount: +(+e[5]).toPrecision(6), token: e[6] >= 0 ? name(e[6]) : null, tx: e[7] })),
+  };
+  addrCache.set(a, { at: Date.now(), v }); return v;
+}
+
 let pageCache = null;
 export async function handlePulse(req, res, url) {
   const host = String(req.headers.host || '');
@@ -191,6 +232,16 @@ export async function handlePulse(req, res, url) {
   if (p === '/pulse/api/history') {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'max-age=5' });
     res.end(JSON.stringify(history(Number(url.searchParams.get('h'))))); return true;
+  }
+  if (p === '/pulse/api/addr') {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+    const n = (hitsByIp.get(ip) || 0) + 1; hitsByIp.set(ip, n);
+    const a = String(url.searchParams.get('a') || '').toLowerCase();
+    const head = { 'content-type': 'application/json', 'access-control-allow-origin': '*' };
+    if (n > 90) { res.writeHead(429, head); res.end('{"error":"slow down"}'); return true; }
+    if (!/^(cb|ab|ce)[0-9a-f]{42}$/.test(a)) { res.writeHead(400, head); res.end('{"error":"bad address"}'); return true; }
+    try { res.writeHead(200, head); res.end(JSON.stringify(await details(a))); } catch (e) { res.writeHead(500, head); res.end(JSON.stringify({ error: e.message })); }
+    return true;
   }
   if (p === '/pulse/api/stream') {
     if (clients.size > 500) { res.writeHead(503); res.end(); return true; }

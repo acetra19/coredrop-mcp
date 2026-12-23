@@ -59,6 +59,74 @@ canvas{display:block}
   #modes{bottom:14px}#modes button{padding:9px 11px;font-size:11px}
   #clock{bottom:auto;top:96px}
 }
+
+canvas{cursor:none}
+#reticle{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:6}
+#reticle .c{position:absolute;left:-15px;top:-15px;width:30px;height:30px;border:1px solid rgba(25,240,255,.65);border-radius:50%;transition:all .18s ease-out;box-shadow:0 0 10px rgba(25,240,255,.35)}
+#reticle .d{position:absolute;left:-2px;top:-2px;width:4px;height:4px;background:#fff;border-radius:50%;box-shadow:0 0 6px var(--c)}
+#reticle .h,#reticle .v{position:absolute;background:rgba(25,240,255,.5)}
+#reticle .h{left:-24px;top:0;width:48px;height:1px;-webkit-mask:linear-gradient(90deg,#000 0 30%,transparent 30% 70%,#000 70%);mask:linear-gradient(90deg,#000 0 30%,transparent 30% 70%,#000 70%)}
+#reticle .v{top:-24px;left:0;height:48px;width:1px;-webkit-mask:linear-gradient(#000 0 30%,transparent 30% 70%,#000 70%);mask:linear-gradient(#000 0 30%,transparent 30% 70%,#000 70%)}
+#reticle .lk{position:absolute;left:24px;top:-26px;font:10px Orb,sans-serif;letter-spacing:.2em;color:var(--c);opacity:0;transition:opacity .2s;white-space:nowrap}
+#reticle.lock .c{left:-26px;top:-26px;width:52px;height:52px;border-radius:6px;border-color:transparent;box-shadow:none;background:
+ linear-gradient(var(--c),var(--c)) 0 0/12px 2px no-repeat,linear-gradient(var(--c),var(--c)) 0 0/2px 12px no-repeat,
+ linear-gradient(var(--c),var(--c)) 100% 0/12px 2px no-repeat,linear-gradient(var(--c),var(--c)) 100% 0/2px 12px no-repeat,
+ linear-gradient(var(--c),var(--c)) 0 100%/12px 2px no-repeat,linear-gradient(var(--c),var(--c)) 0 100%/2px 12px no-repeat,
+ linear-gradient(var(--c),var(--c)) 100% 100%/12px 2px no-repeat,linear-gradient(var(--c),var(--c)) 100% 100%/2px 12px no-repeat;animation:spin 4s linear infinite}
+#reticle.lock .lk{opacity:1}#reticle.lock .h,#reticle.lock .v{opacity:0}
+@keyframes spin{to{transform:rotate(90deg)}}
+#detail{top:16px;right:16px;bottom:18px;width:min(380px,calc(100vw - 32px));padding:0;display:flex;flex-direction:column;pointer-events:auto;transform:translateX(calc(100% + 40px));transition:transform .45s cubic-bezier(.2,.8,.2,1);z-index:4;overflow:hidden}
+#detail.on{transform:none}
+#detail .hd{padding:16px 18px 12px;border-bottom:1px solid rgba(25,240,255,.12);position:relative}
+#detail .kind{font:10px Orb,sans-serif;letter-spacing:.22em;color:var(--c);opacity:.85}
+#detail h2{font:600 19px Orb,sans-serif;color:#fff;margin-top:6px;letter-spacing:.04em;word-break:break-all}
+#detail .ad{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:11px;opacity:.75;word-break:break-all}
+#detail .x{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--ink);font-size:20px;cursor:pointer;opacity:.6}
+#detail .bd{overflow-y:auto;padding:12px 18px 18px;flex:1;scrollbar-width:thin}
+#detail .sec{font:10px Orb,sans-serif;letter-spacing:.2em;opacity:.5;margin:16px 0 8px}
+#detail .bal{font:600 26px Orb,sans-serif;color:#fff}
+#detail .bal small{font:12px Mono,monospace;opacity:.6;margin-left:6px}
+#detail .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#detail .cell{background:rgba(25,240,255,.05);border:1px solid rgba(25,240,255,.1);border-radius:7px;padding:8px 10px}
+#detail .cell span{display:block;font-size:10px;opacity:.55}
+#detail .cell b{font-weight:400;color:#fff;font-size:14px}
+#detail .tk{display:flex;justify-content:space-between;font-size:12px;padding:4px 0}
+#detail .cp{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:6px 8px;border-radius:6px;cursor:pointer}
+#detail .cp:hover{background:rgba(25,240,255,.08)}
+#detail .mv{display:flex;gap:8px;font-size:11.5px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05);align-items:baseline}
+#detail .mv .ar{font-family:Orb,sans-serif;width:14px;flex:0 0 14px}
+#detail .mv a{color:inherit;opacity:.45;margin-left:auto;text-decoration:none;font-size:10px;white-space:nowrap}
+#detail .mv a:hover{opacity:1;color:var(--c)}
+.btn{background:rgba(25,240,255,.1);border:1px solid rgba(25,240,255,.25);color:var(--ink);font:10px Orb,sans-serif;letter-spacing:.12em;padding:5px 8px;border-radius:5px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:rgba(25,240,255,.2);color:#fff}
+#detail .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#detail .spin{opacity:.6;font-size:12px;padding:20px 0}
+#ctx{position:fixed;z-index:7;padding:5px;min-width:210px;display:none;pointer-events:auto}
+#ctx div{font-size:12px;padding:8px 12px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:16px}
+#ctx div:hover{background:rgba(25,240,255,.12);color:#fff}
+#ctx div kbd{opacity:.45;font:10px Mono,monospace}
+#ctx hr{border:0;border-top:1px solid rgba(255,255,255,.08);margin:4px 6px}
+#ctx .t{font:10px Orb,sans-serif;letter-spacing:.18em;opacity:.5;padding:6px 12px 4px;cursor:default}
+#ctx .t:hover{background:none;color:inherit}
+#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);padding:8px 14px;font-size:12px;display:none;z-index:8}
+@media (max-width:760px){#detail{top:auto;height:62vh;bottom:0;right:0;left:0;width:auto;border-radius:14px 14px 0 0;transform:translateY(105%)}#detail.on{transform:none}canvas{cursor:auto}#reticle{display:none}}
+body.sel #stats{opacity:0;pointer-events:none}body.sel #legend{opacity:0}
+#stats,#legend{transition:opacity .3s}
+
+#search{top:16px;left:50%;transform:translateX(-50%);width:min(440px,calc(100vw - 900px));min-width:300px;pointer-events:auto;padding:0;z-index:5}
+#search input{width:100%;background:none;border:0;outline:0;color:#fff;font:13px Mono,monospace;padding:12px 14px 12px 38px;letter-spacing:.03em}
+#search input::placeholder{color:rgba(207,233,255,.4)}
+#search .ic{position:absolute;left:13px;top:11px;width:14px;height:14px;border:1.5px solid var(--c);border-radius:50%;opacity:.8}
+#search .ic:after{content:'';position:absolute;width:6px;height:1.5px;background:var(--c);right:-5px;bottom:-3px;transform:rotate(45deg)}
+#search kbd{position:absolute;right:10px;top:10px;font:10px Mono,monospace;opacity:.4;border:1px solid rgba(255,255,255,.2);border-radius:4px;padding:2px 6px}
+#sres{border-top:1px solid rgba(25,240,255,.12);display:none;max-height:50vh;overflow-y:auto}
+#sres div{display:flex;justify-content:space-between;gap:12px;padding:9px 14px;font-size:12px;cursor:pointer}
+#sres div.on,#sres div:hover{background:rgba(25,240,255,.1);color:#fff}
+#sres div span:last-child{opacity:.5;font-size:11px;white-space:nowrap}
+#sres .none{opacity:.5;cursor:default}
+#foot{top:70px}
+@media (max-width:1180px){#search{left:16px;right:16px;transform:none;width:auto;top:auto;bottom:140px;min-width:0}#foot{display:none}}
+@media (max-width:760px){#search{bottom:auto;top:84px}#search kbd{display:none}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -66,6 +134,7 @@ canvas{display:block}
 <div id="load">SYNCING WITH CORE…</div>
 <div id="hud">
   <div id="brand" class="panel"><h1>CORE <b>PULSE</b></h1><p>The Core Blockchain, live. Every block, every transfer.</p><div id="live"><i></i><span id="mode-l">LIVE</span></div></div>
+  <div id="search" class="panel"><span class="ic"></span><input id="q" placeholder="Search address, token, miner, pool, block…" autocomplete="off" spellcheck="false"><kbd>/</kbd><div id="sres"></div></div>
   <div id="foot">BUILT ON PUBLIC CORE DATA · <a href="https://coredrop.fun" target="_blank" rel="noopener">COREDROP.FUN</a></div>
   <div id="stats" class="panel">
     <div class="big">#<span id="blk">–</span></div><div id="since">waiting for the next block…</div>
@@ -88,6 +157,10 @@ canvas{display:block}
   </div>
 </div>
 <div id="tip" class="panel"></div>
+<div id="detail" class="panel"><div class="hd"><div class="kind" id="d-kind"></div><h2 id="d-name"></h2><div class="ad" id="d-ad"></div><div class="acts" id="d-acts"></div><button class="x" id="d-x" title="close (Esc)">×</button></div><div class="bd" id="d-bd"></div></div>
+<div id="reticle"><div class="h"></div><div class="v"></div><div class="c"></div><div class="d"></div><div class="lk">LOCK</div></div>
+<div id="ctx" class="panel"></div>
+<div id="toast" class="panel"></div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -121,7 +194,7 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight).multiplyScalar(mobile ? 0.5 : 1), 1.15, 0.55, 0.12);
 composer.addPass(bloom); composer.addPass(new OutputPass());
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { if (sel && !mobile) camera.setViewOffset(innerWidth, innerHeight, 200, 0, innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
 // ---------------------------------------------------------------- matrix rain (glyph points on a far cylinder)
 const glyphTex = (() => {
@@ -160,18 +233,21 @@ const RAIN = mobile ? 1400 : 3200;
 
 // ---------------------------------------------------------------- the Core in the middle
 const coreGrp = new THREE.Group(); scene.add(coreGrp);
-const coreWire = new THREE.Mesh(new THREE.IcosahedronGeometry(11, 1), new THREE.MeshBasicMaterial({ color: 0x19f0ff, wireframe: true, transparent: true, opacity: 0.7 }));
-const coreIn = new THREE.Mesh(new THREE.IcosahedronGeometry(6.5, 3), new THREE.MeshBasicMaterial({ color: 0x0b7d96 }));
-const coreHalo = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.ShaderMaterial({
+const coreWire = new THREE.Mesh(new THREE.IcosahedronGeometry(18, 1), new THREE.MeshBasicMaterial({ color: 0x19f0ff, wireframe: true, transparent: true, opacity: 0.7 }));
+const coreIn = new THREE.Mesh(new THREE.IcosahedronGeometry(10.5, 3), new THREE.MeshBasicMaterial({ color: 0x0b7d96 }));
+const coreHalo = new THREE.Mesh(new THREE.SphereGeometry(27, 32, 16), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, uniforms: { k: { value: 0.4 } },
   vertexShader: `varying vec3 n; varying vec3 v; void main(){ n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); v=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
   fragmentShader: `uniform float k; varying vec3 n; varying vec3 v; void main(){ float f=pow(1.0-abs(dot(n,v)),2.2); gl_FragColor=vec4(vec3(0.1,0.9,1.0)*f*k,1.0); }`,
 }));
-coreGrp.add(coreWire, coreIn, coreHalo);
+const coreOrbit = new THREE.Mesh(new THREE.TorusGeometry(30, 0.25, 6, 120), new THREE.MeshBasicMaterial({ color: 0x19f0ff, transparent: true, opacity: 0.55 }));
+const coreOrbit2 = new THREE.Mesh(new THREE.TorusGeometry(36, 0.15, 6, 120), new THREE.MeshBasicMaterial({ color: 0x8a7dff, transparent: true, opacity: 0.4 }));
+coreOrbit.rotation.x = 1.2; coreOrbit2.rotation.x = -0.9; coreOrbit2.rotation.y = 0.6;
+coreGrp.add(coreWire, coreIn, coreHalo, coreOrbit, coreOrbit2);
 const rings = [];
 function shock(color = 0xbfe6ff, size = 1) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
-  m.rotation.x = -Math.PI / 2; m.scale.setScalar(12); scene.add(m); rings.push({ m, t: 0, size });
+  m.rotation.x = -Math.PI / 2; m.scale.setScalar(20); scene.add(m); rings.push({ m, t: 0, size });
 }
 
 // ---------------------------------------------------------------- nodes
@@ -180,22 +256,40 @@ let ADDR = {}, LAB = {};
 const kindOf = (i) => (LAB[i]?.k) || 'wallet';
 const nameOf = (i) => {
   const L = LAB[i], a = ADDR[i];
-  if (a === DOCKIE) return 'dOckie';
-  if (a === CTN) return 'CTN';
+  if (SPECIAL[a]) return SPECIAL[a].t;
   if (L?.l) return L.l;
   if (L?.k === 'miner') return 'miner ' + short(a);
   return short(a);
 };
-const tokColor = (i) => ADDR[i] === DOCKIE ? COL.dockie : ADDR[i] === CTN ? COL.ctn : COL.tok;
+const SPECIAL = {
+  [CTN]: { t: 'CTN', name: 'Core Token', c: 0x3dff9a, shape: 'dodeca' },
+  [DOCKIE]: { t: 'dOckie', name: 'first memecoin on Core', c: 0xffc83d, shape: 'gem' },
+  cb08d80dfa7ef55232d766392c61aef39c15cd7405cf: { t: 'TAARAT', name: 'Arax Holdings stock', c: 0x7fb2ff, shape: 'obelisk' },
+  cb717738e37de5d4cd9ff405d9b77a5f18cf0d51e830: { t: 'QPON', name: 'Load Qpon', c: 0xff9f40, shape: 'links' },
+  cb728dc4c2b09888ed60d88096558503144a183c3f6a: { t: 'EURX', name: 'EUR MoneyX', c: 0x5a8bff, shape: 'coin' },
+  cb313b5e681ecd5e6086cc5609bfba595c2b8885488f: { t: 'USDX', name: 'USD MoneyX', c: 0x9dff5a, shape: 'coin' },
+  cb28038a9193bae19a0e4567990774679e27574c2d2d: { t: 'CNYX', name: 'CNY MoneyX', c: 0xff5a5a, shape: 'coin' },
+  cb22383f562c9f7208844ca4de84e23210d269a7a755: { t: 'THBX', name: 'THB MoneyX', c: 0xffe066, shape: 'coin' },
+  cb25a9c8c7dd02429e0e3a49c3910b3d47e0e3e7259a: { t: 'CTRD', name: 'CTR Discount', c: 0xc08bff, shape: 'spiral' },
+};
+const spOf = (i) => SPECIAL[ADDR[i]];
+const tokColor = (i) => spOf(i)?.c ?? COL.tok;
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
 
 const SHAPE = {
   token: () => new THREE.OctahedronGeometry(1, 0), pool: () => new THREE.TorusGeometry(1, 0.28, 8, 24),
   contract: () => new THREE.BoxGeometry(1.3, 1.3, 1.3), miner: () => new THREE.TetrahedronGeometry(1.2, 0), burn: () => new THREE.OctahedronGeometry(1, 0), zero: () => new THREE.OctahedronGeometry(1, 0),
 };
-const wallGeo = new THREE.SphereGeometry(1, 10, 8);
+const wallGeo = new THREE.SphereGeometry(1, 16, 12);
 const MAXW = 6000;
-const wallMesh = new THREE.InstancedMesh(wallGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }), MAXW);
+const wallMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+wallMat.onBeforeCompile = (sh) => {             // glassy rim: dark centre, bright edge, small hot core
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vN; varying vec3 vV;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvN = normalize(normalMatrix * mat3(instanceMatrix) * normal); vV = normalize(-mvPosition.xyz);');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vN; varying vec3 vV;')
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nfloat fr = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor.rgb *= 0.28 + 1.5 * pow(fr, 1.8) + 0.9 * pow(1.0 - fr, 12.0);');
+};
+const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, MAXW);
 wallMesh.count = 0; wallMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(wallMesh);
 const wallCol = new THREE.Color();
 const labelLayer = [];
@@ -205,8 +299,30 @@ function node(i) {
   const k = kindOf(i), n = { i, k, deg: 0, vol: 0, pos: new THREE.Vector3(), tgt: new THREE.Vector3(), flash: 0, nb: new Map(), blocks: 0 };
   N.set(i, n); return n;
 }
+function specialMesh(n, sp) {
+  const g = new THREE.Group(), c = sp.c, wm = (o = 0.95) => new THREE.MeshBasicMaterial({ color: c, wireframe: true, transparent: true, opacity: o });
+  const solid = (o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o });
+  let main;
+  if (sp.shape === 'dodeca') main = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), wm());
+  else if (sp.shape === 'gem') main = new THREE.Mesh(new THREE.OctahedronGeometry(1, 1), wm());
+  else if (sp.shape === 'obelisk') { main = new THREE.Group(); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.9 - k * 0.22, 0.55, 0.9 - k * 0.22), wm()); b.position.y = -0.55 + k * 0.6; main.add(b); } const tip = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 4), wm()); tip.position.y = 1.05; main.add(tip); }
+  else if (sp.shape === 'links') { main = new THREE.Group(); const a = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.12, 8, 32), wm()); const b = a.clone(); a.position.x = -0.35; b.position.x = 0.35; b.rotation.y = Math.PI / 2; main.add(a, b); }
+  else if (sp.shape === 'coin') { main = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.22, 32, 1, true), wm()); main.rotation.x = Math.PI / 2; const face = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 32), solid(0.7)); face.material.side = THREE.DoubleSide; main.add(face); face.rotation.x = Math.PI / 2; }
+  else { const pts = []; for (let k = 0; k < 90; k++) { const a = k * 0.3; pts.push(new THREE.Vector3(Math.cos(a) * 0.9, -1 + k / 45, Math.sin(a) * 0.9)); } main = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: c })); }
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10), solid());
+  const orbit = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.025, 4, 64), solid(0.55)); orbit.rotation.x = Math.PI / 2.4;
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(1.9, 24, 12), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, uniforms: { c: { value: new THREE.Color(c) }, k: { value: 0.5 } },
+    vertexShader: `varying vec3 n; varying vec3 v; void main(){ n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); v=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: `uniform vec3 c; uniform float k; varying vec3 n; varying vec3 v; void main(){ float f=pow(1.0-abs(dot(n,v)),2.5); gl_FragColor=vec4(c*f*k,1.0); }` }));
+  g.add(main, orbit, glow); g.userData = { n, main, orbit, glow, sp }; g.add(core);
+  n.mesh = g; n.col = new THREE.Color(c); n.special = sp; g.children.forEach((o) => o.userData.n = n); main.traverse?.((o) => o.userData.n = n);
+  scene.add(g);
+}
 function ensureMesh(n) {
-  if (n.mesh || n.k === 'wallet') return;
+  if (n.mesh) return;
+  const sp = spOf(n.i); if (sp) { n.k = 'token'; return specialMesh(n, sp); }
+  if (n.k === 'wallet') return;
   const col = n.k === 'token' ? tokColor(n.i) : n.k === 'pool' ? 0x7ff7ff : n.k === 'miner' ? 0x7fc8ff : n.k === 'burn' ? 0xff6a3d : n.k === 'zero' ? 0x8899aa : 0x8a7dff;
   const m = new THREE.Mesh((SHAPE[n.k] || SHAPE.contract)(), new THREE.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: 0.95 }));
   const inner = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: col }));
@@ -220,8 +336,10 @@ function layout() {
   arr.forEach((n) => { n.deg = n.nb.size; });
   const miners = arr.filter((n) => n.k === 'miner').sort((a, b) => b.blocks - a.blocks);
   miners.forEach((n, j) => { const a = (j / Math.max(1, miners.length)) * Math.PI * 2; n.tgt.set(Math.cos(a) * 175, 20 * Math.sin(a * 3), Math.sin(a) * 175); });
-  hubs = arr.filter((n) => n.k !== 'miner' && (n.k !== 'wallet' || n.deg >= 4)).sort((a, b) => b.deg - a.deg).slice(0, 90);
-  const isHub = new Set(hubs);
+  arr.filter((n) => n.land != null).forEach((n) => n.tgt.set(Math.cos(n.land) * 108, 12 * Math.sin(n.land * 2), Math.sin(n.land) * 108));
+  hubs = arr.filter((n) => n.land == null && n.k !== 'miner' && (n.k !== 'wallet' || n.deg >= 4)).sort((a, b) => b.deg - a.deg).slice(0, 90);
+  const lands = arr.filter((n) => n.land != null);
+  const isHub = new Set([...hubs, ...arr.filter((n) => n.land != null)]);
   hubs.forEach((n) => { if (n.tgt.lengthSq() === 0) { const h = hash(ADDR[n.i] || String(n.i)), g = hash('y' + ADDR[n.i]); n.tgt.set(Math.cos(h * 6.283) * 70, (g - 0.5) * 60, Math.sin(h * 6.283) * 70); } });
   for (let it = 0; it < 220; it++) {
     for (const a of hubs) {
@@ -231,13 +349,14 @@ function layout() {
         f.addScaledVector(d, 900 / (l * l * l));                                  // repel
         const w = a.nb.get(b.i); if (w) f.addScaledVector(d, -0.004 * Math.min(8, w)); // attract linked
       }
-      if (a.tgt.length() < 34) f.addScaledVector(a.tgt.clone().normalize(), 0.8); // keep clear of the Core
+      for (const L of lands) { const d = new THREE.Vector3().subVectors(a.tgt, L.tgt), l = Math.max(4, d.length()); f.addScaledVector(d, 2500 / (l * l * l)); const w = a.nb.get(L.i); if (w) f.addScaledVector(d, -0.004 * Math.min(8, w)); }
+      if (a.tgt.length() < 85) f.addScaledVector(a.tgt.clone().normalize(), 1.2); // keep clear of the Core
       a.tgt.addScaledVector(f, 1.2);
       a.tgt.y *= 0.985;
     }
   }
   for (const n of arr) {
-    if (n.k === 'miner' || isHub.has(n)) continue;
+    if (n.k === 'miner' || isHub.has(n) || n.land != null) continue;
     let best = null, bw = 0;
     for (const [j, w] of n.nb) { const m = N.get(j); if (m && isHub.has(m) && w > bw) { best = m; bw = w; } }
     const h = hash(ADDR[n.i] || String(n.i)), g = hash('z' + ADDR[n.i]);
@@ -271,10 +390,10 @@ function buildEdges() {
 // floating labels for the biggest hubs
 function buildLabels() {
   labelLayer.forEach((s) => scene.remove(s)); labelLayer.length = 0;
-  const top = [...N.values()].filter((n) => n.k !== 'wallet' || n.deg >= 12).sort((a, b) => (b.deg + b.blocks / 20) - (a.deg + a.blocks / 20)).slice(0, mobile ? 8 : 16);
+  const top = [...N.values()].filter((n) => n.special || n.land != null || n.k !== 'wallet' || n.deg >= 12).sort((a, b) => (b.deg + b.blocks / 20) - (a.deg + a.blocks / 20)).slice(0, mobile ? 14 : 26);
   for (const n of top) {
-    const txt = nameOf(n.i), c = document.createElement('canvas'), g = c.getContext('2d');
-    const f = n.k === 'token' || n.k === 'pool' ? '600 50px Orb, sans-serif' : '44px Mono, monospace';
+    const txt = nameOf(n.i) + (spOf(n.i) ? '' : ''), c = document.createElement('canvas'), g = c.getContext('2d');
+    const f = spOf(n.i) ? '700 58px Orb, sans-serif' : n.k === 'token' || n.k === 'pool' ? '600 50px Orb, sans-serif' : '44px Mono, monospace';
     g.font = f; const w = Math.ceil(g.measureText(txt).width) + 40; c.width = w; c.height = 96;
     g.font = f; g.fillStyle = 'rgba(225,242,255,.95)'; g.textAlign = 'center'; g.shadowColor = 'rgba(25,240,255,.8)'; g.shadowBlur = 12; g.fillText(txt, w / 2, 62);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.75 }));
@@ -353,6 +472,7 @@ async function load(hours) {
   return r;
 }
 function resetGraph() {
+  if (sel) { sel = null; nbSet = null; isolate = false; document.body.classList.remove('sel'); $('detail').classList.remove('on'); buildHighlight(); }
   for (const n of N.values()) if (n.mesh) scene.remove(n.mesh);
   N.clear(); comets.length = 0;
 }
@@ -365,8 +485,16 @@ function statsFrom(r) {
   $('s-min').textContent = nb.toLocaleString('en') + ' · ' + Object.keys(r.perMiner).length;
   $('s-px').textContent = px ? '$' + px.toFixed(4) : '–';
 }
+function addSpecials() {
+  const rev = {}; for (const [i, a] of Object.entries(ADDR)) rev[a] = +i;
+  let k = 0; const keys = Object.keys(SPECIAL);
+  for (const a of keys) {
+    let i = rev[a]; if (i == null) { i = 'S' + a.slice(2, 8); ADDR[i] = a; }
+    const n = node(i); n.k = 'token'; n.land = (k++ / keys.length) * Math.PI * 2;
+  }
+}
 function buildFrom(r) {
-  resetGraph();
+  resetGraph(); addSpecials();
   for (const [i, c] of Object.entries(r.perMiner)) { const n = node(+i); n.k = 'miner'; n.blocks = c; }
   for (const e of r.ev) addEventToGraph(e);
   layout();
@@ -419,21 +547,217 @@ function liveStream() {
 // camera nudges towards live action while the visitor is not dragging
 let lastUser = 0, focus = null;
 controls.addEventListener('start', () => { lastUser = performance.now(); focus = null; });
-function focusOn(n) { if (!n || performance.now() - lastUser < 10000 || mode !== 'live') return; focus = { n, until: performance.now() + 4500 }; }
+function focusOn(n) { if (!n || sel || performance.now() - lastUser < 10000 || mode !== 'live') return; focus = { n, until: performance.now() + 4500 }; }
 
-// ---------------------------------------------------------------- hover tooltip
-const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = $('tip');
-addEventListener('pointermove', (ev) => {
-  mouse.set((ev.clientX / innerWidth) * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+// ---------------------------------------------------------------- interaction: reticle, select, details, context menu
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = $('tip'), ret = $('reticle'), ctx = $('ctx');
+let hover = null, sel = null, isolate = false, labelsOn = true, fly = null, mx = innerWidth / 2, my = innerHeight / 2, rx = mx, ry = my;
+const EXPL = 'https://blockindex.net';
+function pick(cx, cy) {
+  mouse.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  ray.params.Points = { threshold: 2 };
   const meshes = [...N.values()].filter((n) => n.mesh).map((n) => n.mesh);
-  let hit = ray.intersectObjects(meshes, false)[0]?.object?.userData.n;
-  if (!hit) { const w = ray.intersectObject(wallMesh)[0]; if (w) hit = wallIndex[w.instanceId]; }
-  if (!hit) { tip.style.display = 'none'; document.body.style.cursor = ''; return; }
-  document.body.style.cursor = 'pointer';
-  const k = hit.k === 'wallet' ? 'wallet' : hit.k, extra = hit.k === 'miner' ? `${hit.blocks} blocks mined in this window` : `${hit.deg} counterparties${hit.vol ? ' · ' + fmt(hit.vol) + ' XCB moved' : ''}`;
-  tip.innerHTML = `<b>${nameOf(hit.i)}</b><div>${k} · ${short(ADDR[hit.i])}</div><div>${extra}</div>`;
-  tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 290, ev.clientX + 14) + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+  let hit = ray.intersectObjects(meshes, true)[0]?.object;
+  while (hit && !hit.userData?.n) hit = hit.parent;
+  let n = hit?.userData?.n || null;
+  if (!n) { const w = ray.intersectObject(wallMesh)[0]; if (w) n = wallIndex[w.instanceId]; }
+  return n;
+}
+const neighbours = (n) => new Set([n.i, ...n.nb.keys()]);
+let nbSet = null;
+const hlScale = (n) => !sel ? 1 : n === sel ? 1.35 : nbSet.has(n.i) ? 1.05 : 0.85;
+const hlK = (n) => !sel ? 1 : n === sel ? 1.6 : nbSet.has(n.i) ? 1 : (isolate ? 0.05 : 0.3);
+const screenOf = (n) => { const v = n.pos.clone().project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, v.z < 1]; };
+
+addEventListener('pointermove', (ev) => {
+  mx = ev.clientX; my = ev.clientY;
+  if (ev.target !== renderer.domElement) { hover = null; tip.style.display = 'none'; ret.style.opacity = 0; return; }
+  ret.style.opacity = 1;
+  hover = pick(mx, my);
+  if (!hover) { tip.style.display = 'none'; return; }
+  const extra = hover.k === 'miner' ? `${hover.blocks} blocks mined in this window` : `${hover.deg} counterparties${hover.vol ? ' · ' + fmt(hover.vol) + ' XCB moved' : ''}`;
+  const sp = hover.special ? ` · ${hover.special.name}` : '';
+  tip.innerHTML = `<b>${nameOf(hover.i)}</b><div>${hover.k}${sp} · ${short(ADDR[hover.i])}</div><div>${extra}</div><div style="opacity:.45">click: details · right-click: actions</div>`;
+  tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 290, mx + 30) + 'px'; tip.style.top = my + 26 + 'px';
 });
+let down = null;
+renderer.domElement.addEventListener('pointerdown', (ev) => { down = [ev.clientX, ev.clientY, ev.button]; hideCtx(); });
+renderer.domElement.addEventListener('pointerup', (ev) => {
+  if (!down || ev.button !== 0) return; const moved = Math.hypot(ev.clientX - down[0], ev.clientY - down[1]); down = null;
+  if (moved > 6) return;
+  const n = pick(ev.clientX, ev.clientY); n ? select(n) : deselect();
+});
+renderer.domElement.addEventListener('dblclick', (ev) => { const n = pick(ev.clientX, ev.clientY); if (n) select(n, 0.55); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { hideCtx(); deselect(); } });
+
+function flyTo(target, dist, ms = 1300) {
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  if (dir.y < 0.15) dir.y = 0.35; dir.normalize();
+  fly = { t0: performance.now(), ms, fromT: controls.target.clone(), fromP: camera.position.clone(), target, dist, dir };
+}
+function select(n, zoom = 1) {
+  sel = n; nbSet = neighbours(n); document.body.classList.add('sel');
+  const size = n.special ? 18 : n.mesh ? n.mesh.scale.x : 2;
+  flyTo(n, (30 + size * 4.5) * zoom * (mobile ? 1.5 : 1));
+  if (!mobile) camera.setViewOffset(innerWidth, innerHeight, 200, 0, innerWidth, innerHeight);
+  controls.autoRotateSpeed = 0.9; buildHighlight(); openDetail(n);
+}
+function deselect() {
+  if (!sel) return; sel = null; nbSet = null; isolate = false; document.body.classList.remove('sel'); $('detail').classList.remove('on');
+  controls.autoRotateSpeed = 0.35; buildHighlight(); camera.clearViewOffset();
+  flyTo({ pos: new THREE.Vector3() }, mobile ? 420 : 330, 1400);
+}
+// bright lines from the selected node to its neighbours
+let hlLines = null;
+function buildHighlight() {
+  if (hlLines) { scene.remove(hlLines); hlLines.geometry.dispose(); hlLines = null; }
+  if (!sel) return;
+  const pos = [], col = [], c = new THREE.Color();
+  for (const [j, w] of sel.nb) { const m = N.get(j); if (!m) continue; pos.push(0, 0, 0, 0, 0, 0); c.set(sel.ecol?.get(j) ?? COL.x).multiplyScalar(Math.min(1, 0.45 + w * 0.08)); col.push(c.r, c.g, c.b, c.r * 0.3, c.g * 0.3, c.b * 0.3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  hlLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  hlLines.frustumCulled = false; scene.add(hlLines);
+}
+function updateHighlight() {
+  if (!hlLines || !sel) return; const p = hlLines.geometry.attributes.position; let k = 0;
+  for (const [j] of sel.nb) { const m = N.get(j); if (!m) continue; p.setXYZ(k++, sel.pos.x, sel.pos.y, sel.pos.z); p.setXYZ(k++, m.pos.x, m.pos.y, m.pos.z); }
+  p.needsUpdate = true;
+}
+// selection marker: two counter-rotating brackets rings
+const selMark = new THREE.Group();
+{ for (let k = 0; k < 2; k++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 4, 6), new THREE.MeshBasicMaterial({ color: 0x19f0ff, transparent: true, opacity: 0.5 })); r.rotation.x = Math.PI / 2; selMark.add(r); } }
+selMark.visible = false; scene.add(selMark);
+
+// ---------- detail panel
+const D = $('d-bd');
+window.addEventListener('resize', () => {});
+const ago = (ts) => { const s = Date.now() / 1000 - ts; return s < 90 ? Math.round(s) + 's ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
+const nm = (o) => o.a && SPECIAL[o.a] ? SPECIAL[o.a].t : o.l || (o.k === 'miner' ? 'miner ' + short(o.a) : short(o.a));
+async function openDetail(n) {
+  const a = ADDR[n.i], sp = n.special;
+  $('d-kind').textContent = (sp ? 'TOKEN · ' + sp.name : n.k === 'miner' ? 'MINER' : n.k === 'pool' ? 'LIQUIDITY POOL' : n.k === 'contract' ? 'CONTRACT' : n.k === 'burn' ? 'BURN ADDRESS' : n.k === 'token' ? 'TOKEN' : 'WALLET').toUpperCase();
+  $('d-name').textContent = nameOf(n.i);
+  $('d-ad').innerHTML = `<span>${a}</span>`;
+  $('d-acts').innerHTML = `<button class="btn" id="d-copy">COPY</button><a class="btn" href="${EXPL}/address/${a}" target="_blank" rel="noopener">EXPLORER ↗</a><button class="btn" id="d-iso">${isolate ? 'SHOW ALL' : 'ONLY ITS LINKS'}</button>`;
+  $('d-copy').onclick = () => copy(a); $('d-iso').onclick = () => { isolate = !isolate; $('d-iso').textContent = isolate ? 'SHOW ALL' : 'ONLY ITS LINKS'; };
+  D.innerHTML = '<div class="spin">reading the chain…</div>'; $('detail').classList.add('on');
+  let d; try { d = await (await fetch(api('/addr?a=' + a))).json(); } catch { D.innerHTML = '<div class="spin">could not load details</div>'; return; }
+  if (sel !== n) return;
+  const W = d.window, usd = d.xcb != null && d.px ? ` ≈ $${fmt(d.xcb * d.px)}` : '';
+  let h = `<div class="sec">BALANCE</div><div class="bal">${d.xcb == null ? '–' : fmt(d.xcb)}<small>XCB${usd}</small></div>`;
+  if (d.tokens.length) h += d.tokens.map((t) => `<div class="tk"><span>${t.symbol}</span><span>${fmt(t.amount)}</span></div>`).join('');
+  h += `<div class="sec">LAST ${Math.max(1, Math.round((Date.now() / 1000 - (W.from || Date.now() / 1000)) / 86400))} DAYS</div><div class="grid">`;
+  if (W.blocksMined) h += `<div class="cell"><span>blocks mined</span><b>${W.blocksMined.toLocaleString('en')}</b></div><div class="cell"><span>share of all blocks</span><b>${(100 * W.blocksMined / Math.max(1, BLOCKS.length * 7 || 1)).toFixed(1)}%</b></div>`;
+  if (W.transfers) h += `<div class="cell"><span>token transfers</span><b>${W.transfers.toLocaleString('en')}</b></div><div class="cell"><span>volume moved</span><b>${fmt(W.volume)}</b></div>`;
+  h += `<div class="cell"><span>movements in</span><b>${W.txIn}</b></div><div class="cell"><span>movements out</span><b>${W.txOut}</b></div>`;
+  h += `<div class="cell"><span>XCB received</span><b>${fmt(W.inXcb)}</b></div><div class="cell"><span>XCB sent</span><b>${fmt(W.outXcb)}</b></div>`;
+  if (W.last) h += `<div class="cell"><span>last active</span><b>${ago(W.last)}</b></div><div class="cell"><span>first seen</span><b>${ago(W.first)}</b></div>`;
+  h += '</div>';
+  if (d.counterparties.length) {
+    h += '<div class="sec">MOST CONTACT WITH</div>' + d.counterparties.map((c) => `<div class="cp" data-i="${c.i}"><span>${nm(c)}</span><span style="opacity:.55">${c.n}×</span></div>`).join('');
+  }
+  if (d.recent.length) {
+    h += '<div class="sec">LATEST MOVEMENTS</div>' + d.recent.slice(0, 25).map((m) => {
+      const what = m.kind === 'x' ? `${fmt(m.amount)} XCB` : m.kind === 't' ? `${fmt(m.amount)} ${m.token ? nm(m.token) : ''}` : m.kind === 'n' ? 'new contract' : 'contract call';
+      const arrow = m.flow ? '⇄' : m.kind === 'c' || m.kind === 'n' ? '◆' : m.out ? '→' : '←', col = m.flow ? '#19f0ff' : m.out ? '#ff8fd8' : '#3dff9a';
+      const who = m.flow ? `${nm(m.from)} → ${nm(m.to)}` : `${m.out ? 'to' : 'from'} ${nm(m.other)}`;
+      return `<div class="mv"><span class="ar" style="color:${col}">${arrow}</span><span>${what} <span style="opacity:.6">${who}</span><br><span style="opacity:.4;font-size:10px">${ago(m.ts)} · block ${m.block.toLocaleString('en')}</span></span><a href="${EXPL}/tx/${m.tx}" target="_blank" rel="noopener">TX ↗</a></div>`;
+    }).join('');
+  } else h += '<div class="spin">no movements in the stored window</div>';
+  D.innerHTML = h;
+  D.querySelectorAll('.cp').forEach((el) => el.onclick = () => { const m = N.get(+el.dataset.i) || N.get(el.dataset.i); m ? select(m) : toast('not on the map in this view'); });
+}
+$('d-x').onclick = deselect;
+
+// ---------- search
+const Q = $('q'), SR = $('sres'); let sItems = [], sOn = 0;
+const KINDW = { miner: 'miner', miners: 'miner', pool: 'pool', pools: 'pool', token: 'token', tokens: 'token', contract: 'contract', contracts: 'contract', burn: 'burn', wallet: 'wallet', wallets: 'wallet', whale: 'whale', whales: 'whale', stable: 'stable', stablecoin: 'stable' };
+function search(q) {
+  q = q.trim().toLowerCase().replace(/^#/, ''); const out = [];
+  if (!q) return out;
+  if (/^\d{5,9}$/.test(q)) {
+    const b = BLOCKS.find((x) => x[0] === +q);
+    out.push(b ? { t: `block ${(+q).toLocaleString('en')}`, s: 'mined by ' + nameOf(b[2]), go: () => { const m = N.get(b[2]); if (m) select(m); } } : { t: `block ${(+q).toLocaleString('en')}`, s: 'open in explorer ↗', go: () => open(EXPL + '/block/' + q, '_blank', 'noopener') });
+  }
+  const kw = KINDW[q];
+  const all = [...N.values()];
+  if (kw) {
+    let list = kw === 'whale' ? all.filter((n) => n.k === 'wallet').sort((a, b) => b.vol - a.vol) : kw === 'stable' ? all.filter((n) => n.special?.shape === 'coin') : all.filter((n) => n.k === kw).sort((a, b) => (b.deg + b.blocks) - (a.deg + a.blocks));
+    list.slice(0, 10).forEach((n) => out.push({ n }));
+    return out;
+  }
+  const sc = (n) => {
+    const name = nameOf(n.i).toLowerCase(), a = String(ADDR[n.i] || ''), sp = n.special;
+    if (sp && sp.t.toLowerCase() === q) return 100;
+    if (name === q) return 90;
+    if (sp && sp.name.toLowerCase().includes(q)) return 70;
+    if (name.startsWith(q)) return 60;
+    if (q.length >= 3 && a.startsWith(q)) return 50;
+    if (q.length >= 3 && a.endsWith(q)) return 45;
+    if (q.length >= 4 && a.includes(q)) return 30;
+    if (name.includes(q)) return 25;
+    return 0;
+  };
+  all.map((n) => [sc(n), n]).filter((x) => x[0] > 0).sort((a, b) => b[0] - a[0] || b[1].deg - a[1].deg).slice(0, 8).forEach(([, n]) => out.push({ n }));
+  if (/^(cb|ab|ce)[0-9a-f]{42}$/.test(q) && !out.some((o) => o.n && ADDR[o.n.i] === q)) out.unshift({ t: short(q), s: 'not on the map now · look up on chain', go: () => lookup(q) });
+  return out;
+}
+function renderSearch() {
+  sItems = search(Q.value); sOn = 0;
+  if (!Q.value.trim()) { SR.style.display = 'none'; return; }
+  SR.innerHTML = sItems.length ? sItems.map((it, k) => {
+    const t = it.n ? nameOf(it.n.i) : it.t, s = it.n ? `${it.n.special ? it.n.special.name : it.n.k} · ${short(ADDR[it.n.i])}` : it.s;
+    return `<div data-k="${k}" class="${k === 0 ? 'on' : ''}"><span>${t}</span><span>${s}</span></div>`;
+  }).join('') : '<div class="none">nothing found in this view · try a full address</div>';
+  SR.style.display = 'block';
+  SR.querySelectorAll('[data-k]').forEach((el) => el.onclick = () => choose(+el.dataset.k));
+}
+function choose(k) { const it = sItems[k]; if (!it) return; it.n ? select(it.n) : it.go(); Q.blur(); SR.style.display = 'none'; }
+function lookup(a) {
+  const i = 'Q' + a.slice(2, 10); ADDR[i] = a; const n = { i, k: 'wallet', nb: new Map(), pos: new THREE.Vector3(), deg: 0, vol: 0, blocks: 0 };
+  sel = n; nbSet = new Set([i]); document.body.classList.add('sel'); buildHighlight(); openDetail(n);
+}
+Q.addEventListener('input', renderSearch);
+Q.addEventListener('focus', renderSearch);
+Q.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sOn = (sOn + (e.key === 'ArrowDown' ? 1 : -1) + sItems.length) % Math.max(1, sItems.length); SR.querySelectorAll('[data-k]').forEach((el, k) => el.classList.toggle('on', k === sOn)); }
+  if (e.key === 'Enter') choose(sOn);
+  if (e.key === 'Escape') { Q.value = ''; SR.style.display = 'none'; Q.blur(); e.stopPropagation(); }
+});
+addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== Q) { e.preventDefault(); Q.focus(); } });
+addEventListener('pointerdown', (e) => { if (!$('search').contains(e.target)) SR.style.display = 'none'; });
+window.__pulse = { select, deselect, N, nameOf };
+
+// ---------- context menu, toast, copy, screenshot
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 1800); }
+function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('address copied'), () => toast(t)); }
+function hideCtx() { ctx.style.display = 'none'; }
+function shot() { composer.render(); const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = 'core-pulse-' + head + '.png'; a.click(); toast('screenshot saved'); }
+renderer.domElement.addEventListener('contextmenu', (ev) => {
+  ev.preventDefault(); const n = pick(ev.clientX, ev.clientY); const items = [];
+  if (n) {
+    const a = ADDR[n.i];
+    items.push(['t', nameOf(n.i)], ['Zoom in & details', () => select(n), 'click'], ['Copy address', () => copy(a)],
+      ['Only its connections', () => { if (sel !== n) select(n); isolate = true; }], ['Open in explorer ↗', () => open(EXPL + '/address/' + a, '_blank', 'noopener')]);
+  } else {
+    items.push(['t', 'VIEW'], ['Reset view', () => { deselect(); flyTo({ pos: new THREE.Vector3() }, mobile ? 420 : 330); }, 'Esc'],
+      [controls.autoRotate ? 'Stop rotation' : 'Start rotation', () => controls.autoRotate = !controls.autoRotate],
+      [labelsOn ? 'Hide names' : 'Show names', () => { labelsOn = !labelsOn; }], ['Save screenshot', shot]);
+  }
+  ctx.innerHTML = ''; for (const it of items) {
+    if (it[0] === 't') { const d = document.createElement('div'); d.className = 't'; d.textContent = it[1].toUpperCase(); ctx.appendChild(d); continue; }
+    const d = document.createElement('div'); d.innerHTML = `<span>${it[0]}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}`; d.onclick = () => { hideCtx(); it[1](); }; ctx.appendChild(d);
+  }
+  ctx.style.display = 'block'; ctx.style.left = Math.min(innerWidth - 230, ev.clientX) + 'px'; ctx.style.top = Math.min(innerHeight - ctx.offsetHeight - 10, ev.clientY) + 'px';
+});
+addEventListener('click', (e) => { if (!ctx.contains(e.target)) hideCtx(); });
+
+function reticleFrame() {
+  let tx = mx, ty = my, lock = false;
+  if (hover) { const [sx, sy, ok] = screenOf(hover); if (ok) { tx = sx; ty = sy; lock = true; } }
+  rx += (tx - rx) * 0.35; ry += (ty - ry) * 0.35;
+  ret.style.transform = `translate(${rx}px,${ry}px)`; ret.classList.toggle('lock', lock);
+}
 
 // ---------------------------------------------------------------- frame loop
 let corePulse = 0, wallIndex = [];
@@ -474,13 +798,13 @@ function frame() {
 
   // core
   corePulse = Math.max(0, corePulse - dt * 1.4);
-  coreWire.rotation.y += dt * 0.25; coreWire.rotation.x += dt * 0.08; coreIn.rotation.y -= dt * 0.4;
+  coreOrbit.rotation.z += dt * 0.3; coreOrbit2.rotation.z -= dt * 0.22; coreWire.rotation.y += dt * 0.25; coreWire.rotation.x += dt * 0.08; coreIn.rotation.y -= dt * 0.4;
   const cs = 1 + 0.06 * Math.sin(t * 1.4) + corePulse * 0.35; coreGrp.scale.setScalar(cs);
   coreHalo.material.uniforms.k.value = 0.35 + corePulse * 1.4;
   coreWire.material.color.setHSL(0.52, 1, 0.5 + corePulse * 0.3);
   for (let j = rings.length - 1; j >= 0; j--) {
     const r = rings[j]; r.t += dt; const k = r.t / 2.4;
-    r.m.scale.setScalar(12 + k * 230 * r.size); r.m.material.opacity = 0.7 * (1 - k) ** 2;
+    r.m.scale.setScalar(20 + k * 240 * r.size); r.m.material.opacity = 0.7 * (1 - k) ** 2;
     if (k >= 1) { scene.remove(r.m); r.m.geometry.dispose(); rings.splice(j, 1); }
   }
 
@@ -489,17 +813,23 @@ function frame() {
   for (const n of N.values()) {
     n.pos.lerp(n.tgt, 1 - Math.pow(0.02, dt));
     n.flash = Math.max(0, n.flash - dt * 1.2);
-    const vis = mode === 'replay' ? (n.vis ? 1 : n.k === 'miner' ? 1 : 0.12) : 1;
+    const vis = (mode === 'replay' ? (n.vis ? 1 : n.k === 'miner' ? 1 : 0.12) : 1) * (sel ? hlK(n) / (n === sel ? 1.6 : 1) : 1);
     const bob = Math.sin(t * 0.6 + n.i) * 0.6;
     if (n.mesh) {
       const base = n.k === 'miner' ? 1.8 + Math.min(3.2, Math.sqrt(n.blocks) * 0.06) : n.k === 'token' || n.k === 'pool' ? 2.6 + Math.sqrt(n.deg) * 0.35 : 1.8 + Math.sqrt(n.deg) * 0.25;
       n.mesh.position.set(n.pos.x, n.pos.y + bob, n.pos.z);
-      n.mesh.scale.setScalar(Math.min(9, base) * (1 + n.flash * 0.6));
+      if (n.special) {
+        const u = n.mesh.userData, sc = 7 + Math.min(4, Math.sqrt(n.deg) * 0.5);
+        n.mesh.scale.setScalar(sc * (1 + n.flash * 0.35) * hlScale(n)); u.main.rotation.y += dt * 0.6; u.orbit.rotation.z += dt * 0.8;
+        u.glow.material.uniforms.k.value = (0.45 + n.flash * 1.6) * (0.4 + 0.6 * vis) * hlK(n);
+        continue;
+      }
+      n.mesh.scale.setScalar(Math.min(9, base) * (1 + n.flash * 0.6) * hlScale(n));
       n.mesh.rotation.y += dt * 0.5; n.mesh.rotation.x += dt * 0.2;
       n.mesh.material.opacity = 0.25 + 0.7 * vis;
       n.mesh.children[0].material.color.copy(n.col).multiplyScalar((n.k === 'miner' ? 0.35 : 0.6) + n.flash * 2.5);
     } else if (wi < MAXW) {
-      const s = (0.55 + Math.min(2.2, Math.sqrt(n.deg) * 0.35)) * (1 + n.flash * 1.5);
+      const s = (0.55 + Math.min(2.2, Math.sqrt(n.deg) * 0.35)) * (1 + n.flash * 1.5) * hlScale(n);
       tmpV.set(n.pos.x, n.pos.y + bob, n.pos.z); tmpS.setScalar(s); tmpM.compose(tmpV, tmpQ, tmpS);
       wallMesh.setMatrixAt(wi, tmpM);
       const c = n.ecol ? [...n.ecol.values()][0] : COL.x;
@@ -508,14 +838,15 @@ function frame() {
     }
   }
   wallMesh.count = wi; wallMesh.instanceMatrix.needsUpdate = true; if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
-  for (const s of labelLayer) { const n = s.userData.n; s.position.set(n.pos.x, n.pos.y + 9 + (n.mesh ? n.mesh.scale.x : 2), n.pos.z); s.material.opacity = mode === 'replay' && !n.vis && n.k !== 'miner' ? 0.15 : 0.9; }
-  if (edgeLines) edgeLines.material.opacity = mode === 'replay' ? 0.12 : 0.32;
+  for (const s of labelLayer) { const n = s.userData.n; s.position.set(n.pos.x, n.pos.y + 9 + (n.mesh ? n.mesh.scale.x : 2), n.pos.z); s.material.opacity = !labelsOn ? 0 : sel && !nbSet.has(n.i) ? 0.12 : mode === 'replay' && !n.vis && n.k !== 'miner' ? 0.15 : 0.9; }
+  if (edgeLines) edgeLines.material.opacity = sel ? (isolate ? 0.02 : 0.08) : mode === 'replay' ? 0.12 : 0.32;
 
   // comets with trails
   let ci = 0;
   for (let j = comets.length - 1; j >= 0; j--) {
     const c = comets[j]; c.t += dt / c.dur;
     if (c.t >= 1) { if (c.b.flash !== undefined) c.b.flash = 1; else corePulse = Math.max(corePulse, 0.5); comets.splice(j, 1); continue; }
+    if (isolate && sel && c.a !== sel && c.b !== sel) continue;
     const tt = c.t < 0.5 ? 2 * c.t * c.t : 1 - (-2 * c.t + 2) ** 2 / 2;
     for (let s = 0; s < TRAIL; s++) {
       const ts = Math.max(0, tt - s * 0.018); bez(c.a.pos, c.b.pos, c.lift, ts, tmpV);
@@ -529,8 +860,16 @@ function frame() {
   cometGeo.setDrawRange(0, Math.max(1, ci * TRAIL));
 
   // camera focus
-  if (focus && performance.now() < focus.until) controls.target.lerp(focus.n.pos, 1 - Math.pow(0.35, dt));
+  if (fly) {
+    const k = Math.min(1, (performance.now() - fly.t0) / fly.ms), e = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2;
+    const tp = fly.target.pos; controls.target.lerpVectors(fly.fromT, tp, e);
+    const endP = tp.clone().addScaledVector(fly.dir, fly.dist); camera.position.lerpVectors(fly.fromP, endP, e);
+    if (k >= 1) fly = null;
+  } else if (sel) controls.target.lerp(sel.pos, 1 - Math.pow(0.05, dt));
+  else if (focus && performance.now() < focus.until) controls.target.lerp(focus.n.pos, 1 - Math.pow(0.35, dt));
   else controls.target.lerp(tmpV.set(0, 0, 0), 1 - Math.pow(0.6, dt));
+  if (sel) { selMark.visible = true; const r = (sel.special ? 20 : sel.mesh ? sel.mesh.scale.x * 1.6 : 4) + Math.sin(t * 3) * 0.6; selMark.position.copy(sel.pos); selMark.children[0].scale.setScalar(r); selMark.children[1].scale.setScalar(r * 1.18); selMark.children[0].rotation.z += dt; selMark.children[1].rotation.z -= dt * 0.7; selMark.lookAt(camera.position); selMark.children.forEach((c) => c.rotation.x = 0); } else selMark.visible = false;
+  updateHighlight(); reticleFrame();
   controls.update();
   composer.render();
   requestAnimationFrame(frame);
