@@ -114,11 +114,13 @@ async function fetchRange(from, to) {                   // inclusive, returns {b
 
 // ---------- live loop, backfill, persistence ----------
 const clients = new Set();
+let vTimer = null;                                       // tell everyone how many are watching, at most every 3 s
+function viewersChanged() { if (vTimer) return; vTimer = setTimeout(() => { vTimer = null; const m = `data: ${JSON.stringify({ viewers: clients.size })}\n\n`; for (const c of clients) c.write(m); }, 3000); }
 let fresh = { labels: {} };
 function push(blocks, ev) {
   const labels = fresh.labels; fresh = { labels: {} };
   if (!clients.size) return;
-  const msg = `data: ${JSON.stringify({ blocks, ev: ev.map(pub), labels: pubLabels(labels), addrs: addrSlice(blocks, ev), px: latest('xcb') })}\n\n`;
+  const msg = `data: ${JSON.stringify({ blocks, ev: ev.map(pub), labels: pubLabels(labels), addrs: addrSlice(blocks, ev), px: latest('xcb'), viewers: clients.size })}\n\n`;
   for (const c of clients) c.write(msg);
 }
 const pub = (e) => [e[0], e[1], e[2], e[3], e[4], +(+e[5]).toPrecision(6), e[6], e[7].slice(0, 18)];
@@ -300,9 +302,8 @@ export async function handlePulse(req, res, url) {
   if (p === '/pulse/api/stream') {
     if (clients.size > 500) { res.writeHead(503); res.end(); return true; }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'access-control-allow-origin': '*', 'x-accel-buffering': 'no' });
-    res.write(`retry: 5000\ndata: ${JSON.stringify({ hello: st.head })}\n\n`);
-    clients.add(res); const ka = setInterval(() => res.write(': ka\n\n'), 25000);
-    req.on('close', () => { clients.delete(res); clearInterval(ka); });
+    clients.add(res); res.write(`retry: 5000\ndata: ${JSON.stringify({ hello: st.head, viewers: clients.size })}\n\n`); viewersChanged(); const ka = setInterval(() => res.write(': ka\n\n'), 25000);
+    req.on('close', () => { clients.delete(res); clearInterval(ka); viewersChanged(); });
     return true;
   }
   return false;
