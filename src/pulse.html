@@ -438,7 +438,11 @@ function buildLabels() {
     const txt = nameOf(n.i) + (spOf(n.i) ? '' : ''), c = document.createElement('canvas'), g = c.getContext('2d');
     const f = spOf(n.i) ? '700 58px Orb, sans-serif' : n.k === 'token' || n.k === 'pool' ? '600 50px Orb, sans-serif' : '44px Mono, monospace';
     g.font = f; const w = Math.ceil(g.measureText(txt).width) + 40; c.width = w; c.height = 96;
-    g.font = f; g.fillStyle = 'rgba(225,242,255,.95)'; g.textAlign = 'center'; g.shadowColor = 'rgba(25,240,255,.8)'; g.shadowBlur = 12; g.fillText(txt, w / 2, 62);
+    // readable under bloom: a dark outline gives contrast, the fill is a little below white so the glow stays soft
+    g.font = f; g.textAlign = 'center'; g.lineJoin = 'round';
+    g.shadowColor = 'rgba(25,240,255,.55)'; g.shadowBlur = 16; g.fillStyle = 'rgba(25,240,255,.35)'; g.fillText(txt, w / 2, 62);
+    g.shadowBlur = 0; g.lineWidth = 7; g.strokeStyle = 'rgba(0,6,12,.92)'; g.strokeText(txt, w / 2, 62);
+    g.fillStyle = 'rgba(196,232,248,1)'; g.fillText(txt, w / 2, 62);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0.75 }));
     s.userData.w = w;
     s.scale.set(w / 96 * 6.2, 6.2, 1); s.userData.n = n; scene.add(s); labelLayer.push(s);
