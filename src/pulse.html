@@ -665,9 +665,13 @@ function pick(cx, cy) {
   while (hit && !hit.userData?.n) hit = hit.parent;
   let n = hit?.userData?.n || null;
   if (!n) { const w = ray.intersectObject(wallMesh)[0]; if (w) n = wallIndex[w.instanceId]; }
+  if (!n && ray.intersectObject(coreWire, false).length) n = CORE;
   return n;
 }
-const neighbours = (n) => new Set([n.i, ...n.nb.keys()]);
+// the Core itself (XCB, the native coin) is clickable like a node
+const CORE = { i: 'CORE', core: true, k: 'core', pos: new THREE.Vector3(), nb: new Map(), deg: 0, blocks: 0, vol: 0 };
+function coreNb() { CORE.nb = new Map([...N.values()].filter((n) => n.k === 'miner').map((n) => [n.i, Math.max(1, n.blocks / 50)])); CORE.ecol = new Map([...CORE.nb.keys()].map((i) => [i, COL.mine])); }
+const neighbours = (n) => { if (n.core) coreNb(); return new Set([n.i, ...n.nb.keys()]); };
 let nbSet = null;
 const hlScale = (n) => !sel ? 1 : n === sel ? 1.35 : nbSet.has(n.i) ? 1.05 : 0.85;
 const hlK = (n) => !sel ? 1 : n === sel ? 1.6 : nbSet.has(n.i) ? 1 : (isolate ? 0.05 : 0.3);
@@ -681,6 +685,7 @@ addEventListener('pointermove', (ev) => {
   if (!hover) { tip.style.display = 'none'; return; }
   const extra = hover.k === 'miner' ? `${hover.blocks} blocks mined in this window` : `${hover.deg} counterparties${hover.vol ? ' · ' + fmt(hover.vol) + ' XCB moved' : ''}`;
   const sp = hover.special ? ` · ${hover.special.name}` : '';
+  if (hover.core) { tip.innerHTML = '<b>THE CORE · XCB</b><div>native coin of the Core Blockchain</div><div>every block pulses here</div><div style="opacity:.45">click: details</div>'; tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 290, mx + 30) + 'px'; tip.style.top = my + 26 + 'px'; return; }
   tip.innerHTML = `<b>${nameOf(hover.i)}</b><div>${hover.k}${sp} · ${short(ADDR[hover.i])}</div><div>${extra}</div><div style="opacity:.45">click: details · right-click: actions</div>`;
   tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 290, mx + 30) + 'px'; tip.style.top = my + 26 + 'px';
 });
@@ -701,7 +706,7 @@ function flyTo(target, dist, ms = 1300) {
 }
 function select(n, zoom = 1) {
   sel = n; nbSet = neighbours(n); document.body.classList.add('sel');
-  const size = n.special ? 18 : n.mesh ? n.mesh.scale.x : 2;
+  const size = n.core ? 34 : n.special ? 18 : n.mesh ? n.mesh.scale.x : 2;
   flyTo(n, (30 + size * 4.5) * zoom * (mobile ? 1.5 : 1));
   camera.setViewOffset(innerWidth, innerHeight, mobile ? 0 : 200, mobile ? Math.round(innerHeight * 0.26) : 0, innerWidth, innerHeight);
   controls.autoRotateSpeed = 0.9; buildHighlight(); openDetail(n); sfx.select();
@@ -737,7 +742,26 @@ const D = $('d-bd');
 window.addEventListener('resize', () => {});
 const ago = (ts) => { const s = Date.now() / 1000 - ts; return s < 90 ? Math.round(s) + 's ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 172800 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' days ago'; };
 const nm = (o) => o.a && SPECIAL[o.a] ? SPECIAL[o.a].t : o.l || (o.k === 'miner' ? 'miner ' + short(o.a) : short(o.a));
+function openCore() {
+  $('d-kind').textContent = 'NATIVE COIN'; $('d-name').textContent = 'XCB · Core';
+  $('d-ad').innerHTML = '<span style="word-break:normal">the coin of the Core Blockchain itself: no contract, every wallet holds it, miners earn it</span>';
+  $('d-acts').innerHTML = `<a class="btn" href="${EXPL}" target="_blank" rel="noopener">EXPLORER ↗</a><a class="btn" href="https://coreblockchain.net" target="_blank" rel="noopener">COREBLOCKCHAIN.NET ↗</a>`;
+  const cut = Date.now() / 1000 - 86400, ev = EV.filter((e) => e[0] >= cut), xs = ev.filter((e) => e[2] === 'x');
+  const moved = xs.reduce((s, e) => s + e[5], 0), tx = new Set(ev.map((e) => e[7])).size, act = new Set(ev.flatMap((e) => [e[3], e[4]])).size;
+  const nb = BLOCKS.length || Object.values(PER).reduce((s, v) => s + v, 0), bt = BLOCKS.length > 1 ? (BLOCKS[BLOCKS.length - 1][1] - BLOCKS[0][1]) / (BLOCKS.length - 1) : null;
+  const cell = (k, v) => `<div class="cell"><span>${k}</span><b>${v}</b></div>`;
+  let h = `<div class="sec">PRICE</div><div class="bal">${px ? '$' + px.toFixed(4) : '–'}<small>per XCB</small></div>`;
+  h += '<div class="sec">LAST 24 HOURS</div><div class="grid">' + cell('block height', '#' + head.toLocaleString('en')) + cell('avg block time', bt ? bt.toFixed(1) + ' s' : '–') + cell('blocks', nb.toLocaleString('en')) + cell('active miners', Object.keys(PER).length)
+    + cell('transactions', tx.toLocaleString('en')) + cell('active addresses', act.toLocaleString('en')) + cell('XCB moved', fmt(moved)) + cell('≈ USD moved', px ? '$' + fmt(moved * px) : '–') + '</div>';
+  const big = xs.slice().sort((a, b) => b[5] - a[5]).slice(0, 8);
+  if (big.length) h += '<div class="sec">BIGGEST XCB MOVES</div>' + big.map((e) => `<div class="mv"><span class="ar" style="color:var(--c)">⇄</span><span><b style="color:#fff;font-weight:400">${fmt(e[5])} XCB</b> <span class="lk" data-i="${e[3]}">${nameOf(e[3])}</span> → <span class="lk" data-i="${e[4]}">${nameOf(e[4])}</span><br><span style="opacity:.5">${ago(e[0])}</span></span></div>`).join('');
+  const mn = Object.entries(PER).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (mn.length) h += '<div class="sec">MINERS</div>' + mn.map(([i, v]) => `<div class="cp" data-i="${i}"><span>${nameOf(+i)}</span><span>${v.toLocaleString('en')} blocks · ${(100 * v / Math.max(1, nb)).toFixed(1)}%</span></div>`).join('');
+  D.innerHTML = h; $('detail').classList.add('on'); D.scrollTop = 0;
+  D.querySelectorAll('.cp').forEach((el) => el.onclick = () => goAddr(el.dataset.i));
+}
 async function openDetail(n) {
+  if (n.core) return openCore();
   const a = ADDR[n.i], sp = n.special;
   $('d-kind').textContent = (sp ? 'TOKEN · ' + sp.name : n.k === 'miner' ? 'MINER' : n.k === 'pool' ? 'LIQUIDITY POOL' : n.k === 'contract' ? 'CONTRACT' : n.k === 'burn' ? 'BURN ADDRESS' : n.k === 'token' ? 'TOKEN' : 'WALLET').toUpperCase();
   $('d-name').textContent = nameOf(n.i);
@@ -856,6 +880,7 @@ function search(q) {
     const b = BLOCKS.find((x) => x[0] === +q);
     out.push(b ? { t: `block ${(+q).toLocaleString('en')}`, s: 'mined by ' + nameOf(b[2]), go: () => { const m = N.get(b[2]); if (m) select(m); } } : { t: `block ${(+q).toLocaleString('en')}`, s: 'open in explorer ↗', go: () => open(EXPL + '/block/' + q, '_blank', 'noopener') });
   }
+  if (/^(xcb|core|the core|coin|native|core coin|core blockchain|blockchain)$/.test(q)) out.push({ t: 'XCB · the Core', s: 'native coin · price, blocks, miners', go: () => select(CORE) });
   const kw = KINDW[q];
   const all = [...N.values()];
   if (kw) {
@@ -1048,7 +1073,7 @@ function frame() {
   } else if (sel) controls.target.lerp(sel.pos, 1 - Math.pow(0.05, dt));
   else if (focus && performance.now() < focus.until) controls.target.lerp(focus.n.pos, 1 - Math.pow(0.35, dt));
   else controls.target.lerp(tmpV.set(0, 0, 0), 1 - Math.pow(0.6, dt));
-  if (sel) { selMark.visible = true; const r = (sel.special ? 20 : sel.mesh ? sel.mesh.scale.x * 1.6 : 4) + Math.sin(t * 3) * 0.6; selMark.position.copy(sel.pos); selMark.children[0].scale.setScalar(r); selMark.children[1].scale.setScalar(r * 1.18); selMark.children[0].rotation.z += dt; selMark.children[1].rotation.z -= dt * 0.7; selMark.lookAt(camera.position); selMark.children.forEach((c) => c.rotation.x = 0); } else selMark.visible = false;
+  if (sel) { selMark.visible = true; const r = (sel.core ? 30 : sel.special ? 20 : sel.mesh ? sel.mesh.scale.x * 1.6 : 4) + Math.sin(t * 3) * 0.6; selMark.position.copy(sel.pos); selMark.children[0].scale.setScalar(r); selMark.children[1].scale.setScalar(r * 1.18); selMark.children[0].rotation.z += dt; selMark.children[1].rotation.z -= dt * 0.7; selMark.lookAt(camera.position); selMark.children.forEach((c) => c.rotation.x = 0); } else selMark.visible = false;
   updateHighlight(); reticleFrame();
   controls.update();
   composer.render();
