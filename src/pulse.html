@@ -134,6 +134,39 @@ body.sel #stats{opacity:0;pointer-events:none}body.sel #legend{opacity:0}
 #foot{top:70px}
 @media (max-width:1180px){#search{left:16px;right:16px;transform:none;width:auto;top:auto;bottom:140px;min-width:0}#foot{display:none}}
 @media (max-width:760px){#search{bottom:auto;top:84px}#search kbd{display:none}}
+
+#intro{background:rgba(3,10,18,.92);position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;padding:26px 30px;width:min(480px,calc(100vw - 32px));text-align:center;pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .8s}
+#intro.on{opacity:1}
+#intro h4{font:600 13px Orb,sans-serif;letter-spacing:.3em;color:var(--c);margin-bottom:14px}
+#intro p{font-size:14px;line-height:1.7;color:#fff}
+#intro p i{font-style:normal;color:var(--c)}
+#intro small{display:block;margin-top:16px;font-size:10px;letter-spacing:.2em;opacity:.45}
+#whale{position:fixed;left:50%;top:128px;transform:translate(-50%,-14px);z-index:8;padding:12px 18px 11px;text-align:center;pointer-events:auto;opacity:0;transition:opacity .4s,transform .4s;border-color:rgba(255,200,61,.45);box-shadow:0 0 40px rgba(255,200,61,.18)}
+#whale.on{opacity:1;transform:translate(-50%,0)}
+#whale b{display:block;font:600 11px Orb,sans-serif;letter-spacing:.32em;color:var(--g)}
+#whale .amt{font:600 24px Orb,sans-serif;color:#fff;margin:4px 0 3px;text-shadow:0 0 18px rgba(255,200,61,.6)}
+#whale .who{font-size:12px;opacity:.85}
+#top{left:16px;top:118px;width:300px;pointer-events:auto;padding:0;overflow:hidden}
+#top .th{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:9px 13px;cursor:pointer;font:10px Orb,sans-serif;letter-spacing:.22em;opacity:.8}
+#top .th:hover{opacity:1;color:#fff}
+#top .tb{display:none;border-top:1px solid rgba(25,240,255,.12);max-height:calc(100vh - 118px - 40vh - 70px);overflow-y:auto;scrollbar-width:thin}
+#top.open .tb{display:block}
+#top .tabs{display:flex;gap:2px;padding:6px 8px}
+#top .tabs button{flex:1;background:none;border:0;color:var(--ink);font:9px Orb,sans-serif;letter-spacing:.14em;padding:6px 4px;border-radius:5px;cursor:pointer;opacity:.55}
+#top .tabs button.on{background:rgba(25,240,255,.12);opacity:1;color:#fff}
+#top .r{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;padding:6px 13px;cursor:pointer}
+#top .r:hover{background:rgba(25,240,255,.08)}
+#top .r span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#top .r span:last-child{opacity:.6;white-space:nowrap}
+#top .r em{font-style:normal;opacity:.4;margin-right:6px}
+body.sel #top{opacity:.25}#top{transition:opacity .3s}
+#detail .grab{display:none}
+@media (max-width:760px){
+  #top{top:136px;width:auto;max-width:calc(100vw - 32px)}#top.open{right:16px}#top .tb{max-height:38vh}
+  #whale{top:136px;width:calc(100vw - 32px)}#whale .amt{font-size:20px}
+  #detail .grab{display:block;width:44px;height:4px;border-radius:2px;background:rgba(255,255,255,.25);margin:8px auto -6px}
+  body.sel #top,body.sel #feed{opacity:0;pointer-events:none}
+}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -152,6 +185,7 @@ body.sel #stats{opacity:0;pointer-events:none}body.sel #legend{opacity:0}
     <div class="row"><span>XCB price</span><span id="s-px">–</span></div>
   </div>
   <div id="feed" class="panel"><h3>LATEST MOVEMENTS</h3></div>
+  <div id="top" class="panel"><div class="th" id="top-h"><span>TOP 24H</span><span id="top-ar">▸</span></div><div class="tb"><div class="tabs"><button data-t="act" class="on">ACTIVE</button><button data-t="big">BIGGEST</button><button data-t="min">MINERS</button></div><div id="top-l"></div></div></div>
   <div id="clock" class="panel"><span id="clock-t"></span><div class="bar"><i id="clock-b"></i></div></div>
   <div id="modes" class="panel"><button data-m="live" class="on">LIVE</button><button data-m="1">1H</button><button data-m="24">24H</button><button data-m="168">7D</button><button id="snd" title="Sound on/off (M)" aria-label="Sound on/off">🔇</button></div>
   <div id="legend" class="panel">
@@ -164,10 +198,12 @@ body.sel #stats{opacity:0;pointer-events:none}body.sel #legend{opacity:0}
   </div>
 </div>
 <div id="tip" class="panel"></div>
-<div id="detail" class="panel"><div class="hd"><div class="kind" id="d-kind"></div><h2 id="d-name"></h2><div class="ad" id="d-ad"></div><div class="acts" id="d-acts"></div><button class="x" id="d-x" title="close (Esc)">×</button></div><div class="bd" id="d-bd"></div></div>
+<div id="detail" class="panel"><div class="grab"></div><div class="hd"><div class="kind" id="d-kind"></div><h2 id="d-name"></h2><div class="ad" id="d-ad"></div><div class="acts" id="d-acts"></div><button class="x" id="d-x" title="close (Esc)">×</button></div><div class="bd" id="d-bd"></div></div>
 <div id="reticle"><div class="h"></div><div class="v"></div><div class="c"></div><div class="d"></div><div class="lk">LOCK</div></div>
 <div id="ctx" class="panel"></div>
 <div id="toast" class="panel"></div>
+<div id="whale" class="panel"><b id="w-t">WHALE ALERT</b><div class="amt" id="w-a"></div><div class="who" id="w-w"></div></div>
+<div id="intro" class="panel"><h4>CORE PULSE</h4><p>This is the Core Blockchain, live.<br>Every <i>dot</i> is a wallet, every <i>light</i> a real transaction,<br>every <i>pulse</i> a new block.</p><p style="margin-top:12px;opacity:.75;font-size:12.5px">TAPCLICK anything · search at the top · try <i>7D</i> for a time-lapse</p><small>TAPCLICK TO START</small></div>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -434,11 +470,11 @@ const cometPts = new THREE.Points(cometGeo, new THREE.ShaderMaterial({
   fragmentShader: `varying vec3 vC; void main(){ float d=length(gl_PointCoord-0.5); if(d>0.5) discard; float a=smoothstep(0.5,0.0,d); gl_FragColor=vec4(vC*a*1.6,1.0); }`,
 }));
 cometPts.frustumCulled = false; scene.add(cometPts);
-function fire(e, dur = 2.2) {
+function fire(e, dur = 2.2, big = 1) {
   const a = N.get(e[3]), b = N.get(e[4]); if (!a || !b || a === b) return;
   if (comets.length >= MAXC) comets.shift();
   const size = e[2] === 'x' ? Math.min(3.2, 1.2 + Math.log10(1 + e[5]) * 0.6) : e[2] === 't' ? 2.2 : 1.4;
-  comets.push({ a, b, t: 0, dur, col: new THREE.Color(evColor(e)), size, lift: 10 + a.pos.distanceTo(b.pos) * 0.25 });
+  comets.push({ a, b, t: 0, dur, col: new THREE.Color(evColor(e)), size: size * big, lift: (10 + a.pos.distanceTo(b.pos) * 0.25) * (big > 1 ? 1.6 : 1) });
 }
 function beam(minerIdx) {
   const m = N.get(minerIdx); if (!m) return;
@@ -507,6 +543,7 @@ const sfx = (() => {
     lock() { if (!ok()) return; tone('square', 2400, 2400, 0.001, 0.012, 0.03); tone('sine', 1800, 1800, 0.001, 0.02, 0.05, 0.035); },
     select() { if (!ok()) return; noise(400, 3200, 2.5, 0.25, 0.09, 0.5); tone('sine', 330, 660, 0.05, 0.07, 0.6); tone('sine', 495, 990, 0.05, 0.035, 0.6, 0.06); },
     back() { if (!ok()) return; noise(2600, 350, 2.5, 0.15, 0.06, 0.45); tone('sine', 520, 260, 0.03, 0.05, 0.4); },
+    whale(lvl) { if (!ok()) return; tone('sine', 55, 32, 0.02, 0.6, 1.4); tone('sine', 110, 82, 0.05, 0.12, 1.6); tone('triangle', 659.3, 659.3, 0.01, 0.05, 1.2, 0.08); tone('triangle', 987.8, 987.8, 0.01, 0.04, 1.4, 0.2); if (lvl === 2) tone('triangle', 1318.5, 1318.5, 0.01, 0.035, 1.6, 0.34); },
     ui() { if (!ok()) return; tone('sine', 1500, 1200, 0.002, 0.035, 0.08); },
   };
 })();
@@ -573,7 +610,7 @@ async function goLive() {
   head = r.head; lastBlockTs = r.blocks.length ? r.blocks[r.blocks.length - 1][1] : 0;
   $('blk').textContent = head.toLocaleString('en'); statsFrom(r); buildFrom(r);
   feed.querySelectorAll('.ev').forEach((x) => x.remove());
-  r.ev.slice(-6).forEach(say);
+  r.ev.slice(-6).forEach(say); renderTop();
 }
 async function goReplay(hours) {
   mode = 'replay'; $('mode-l').textContent = 'TIME-LAPSE ' + (hours === 168 ? '7 DAYS' : hours + 'H');
@@ -606,7 +643,7 @@ function liveStream() {
       addEventToGraph(e); EV.push(e);
     }
     if (added) layout();
-    d.ev.forEach((e, k) => setTimeout(() => { fire(e, 2.6); say(e); sfx.transfer(e[2], e[2] === 'x' ? Math.log10(1 + e[5]) : 2); focusOn(N.get(e[4])); }, 700 + k * 350));
+    d.ev.forEach((e, k) => setTimeout(() => { const wl = isWhale(e); fire(e, wl ? 3.4 : 2.6, wl ? 2.4 : 1); if (wl) whale(e, wl); say(e); sfx.transfer(e[2], e[2] === 'x' ? Math.log10(1 + e[5]) : 2); focusOn(N.get(e[4])); }, 700 + k * 350));
     $('blk').textContent = head.toLocaleString('en');
   };
 }
@@ -666,7 +703,7 @@ function select(n, zoom = 1) {
   sel = n; nbSet = neighbours(n); document.body.classList.add('sel');
   const size = n.special ? 18 : n.mesh ? n.mesh.scale.x : 2;
   flyTo(n, (30 + size * 4.5) * zoom * (mobile ? 1.5 : 1));
-  if (!mobile) camera.setViewOffset(innerWidth, innerHeight, 200, 0, innerWidth, innerHeight);
+  camera.setViewOffset(innerWidth, innerHeight, mobile ? 0 : 200, mobile ? Math.round(innerHeight * 0.26) : 0, innerWidth, innerHeight);
   controls.autoRotateSpeed = 0.9; buildHighlight(); openDetail(n); sfx.select();
 }
 function deselect() {
@@ -757,6 +794,58 @@ function goAddr(i, a) {
 }
 document.addEventListener('click', (ev) => { const el = ev.target.closest?.('.lk'); if (!el) return; ev.preventDefault(); goAddr(el.dataset.i, el.dataset.a); });
 
+// ---------- whale alert: big XCB or dOckie moves get their own moment
+const isWhale = (e) => e[2] === 'x' ? (e[5] >= 50000 ? 2 : e[5] >= 10000 ? 1 : 0) : e[2] === 't' && nameOf(e[6]) === 'dOckie' ? (e[5] >= 20e6 ? 2 : e[5] >= 5e6 ? 1 : 0) : 0;
+let lastWhale = 0;
+function whale(e, lvl) {
+  const now = performance.now(); if (now - lastWhale < 3500) return; lastWhale = now;
+  const col = e[2] === 'x' ? 0x19f0ff : 0xffc83d, sym = e[2] === 'x' ? 'XCB' : nameOf(e[6]);
+  shock(col, lvl === 2 ? 2.2 : 1.5); setTimeout(() => shock(0xffc83d, 1.2), 260); corePulse = 1; sfx.whale(lvl);
+  $('w-t').textContent = lvl === 2 ? '🐋 WHALE ALERT' : 'BIG MOVE';
+  $('w-a').textContent = e[5].toLocaleString('en', { maximumFractionDigits: 0 }) + ' ' + sym;
+  $('w-w').innerHTML = `<span class="lk" data-i="${e[3]}">${nameOf(e[3])}</span> → <span class="lk" data-i="${e[4]}">${nameOf(e[4])}</span>`;
+  const W = $('whale'); W.classList.add('on'); clearTimeout(whale.h); whale.h = setTimeout(() => W.classList.remove('on'), mode === 'live' ? 6500 : 2600);
+}
+
+// ---------- top 24h panel
+let topTab = 'act';
+function renderTop() {
+  if (!$('top').classList.contains('open')) return;
+  const cut = Date.now() / 1000 - 86400, ev = EV.filter((e) => e[0] >= cut), L = $('top-l'); let rows = [];
+  if (topTab === 'act') {
+    const c = new Map(); for (const e of ev) for (const i of [e[3], e[4]]) if (kindOf(i) !== 'miner') c.set(i, (c.get(i) || 0) + 1);
+    rows = [...c.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([i, v]) => [i, nameOf(i), v.toLocaleString('en') + ' moves']);
+  } else if (topTab === 'big') {
+    rows = ev.filter((e) => e[2] === 'x').sort((a, b) => b[5] - a[5]).slice(0, 10).map((e) => [e[3], `${nameOf(e[3])} → ${nameOf(e[4])}`, fmt(e[5]) + ' XCB']);
+  } else {
+    rows = Object.entries(PER).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([i, v]) => [i, nameOf(+i), v.toLocaleString('en') + ' blocks']);
+  }
+  L.innerHTML = rows.length ? rows.map((r, k) => `<div class="r" data-i="${r[0]}"><span><em>${k + 1}</em>${r[1]}</span><span>${r[2]}</span></div>`).join('') : '<div class="r" style="opacity:.5">nothing yet</div>';
+  L.querySelectorAll('.r[data-i]').forEach((el) => el.onclick = () => { sfx.ui(); goAddr(el.dataset.i); if (mobile) toggleTop(false); });
+}
+function toggleTop(v) { const T = $('top'), on = v ?? !T.classList.contains('open'); T.classList.toggle('open', on); $('top-ar').textContent = on ? '▾' : '▸'; renderTop(); }
+$('top-h').onclick = () => { sfx.ui(); toggleTop(); };
+document.querySelectorAll('#top .tabs button').forEach((b) => b.onclick = () => { sfx.ui(); topTab = b.dataset.t; document.querySelectorAll('#top .tabs button').forEach((x) => x.classList.toggle('on', x === b)); renderTop(); });
+setInterval(renderTop, 15000);
+
+// ---------- first visit intro
+function intro() {
+  try { if (localStorage.pulseIntro) return; } catch { /* show */ }
+  const I = $('intro'); I.innerHTML = I.innerHTML.replaceAll('TAPCLICK', mobile ? 'TAP' : 'CLICK'); I.classList.add('on');
+  const done = () => { I.classList.remove('on'); setTimeout(() => I.remove(), 900); try { localStorage.pulseIntro = '1'; } catch { /* fine */ } removeEventListener('pointerdown', done, true); removeEventListener('keydown', done, true); };
+  setTimeout(() => { addEventListener('pointerdown', done, true); addEventListener('keydown', done, true); }, 400);
+  setTimeout(done, 12000);
+}
+
+// ---------- touch: long press opens the action menu
+let lp = null;
+renderer.domElement.addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType !== 'touch') return; const x = ev.clientX, y = ev.clientY;
+  clearTimeout(lp?.t); lp = { x, y, t: setTimeout(() => { down = null; showCtx(x, y); navigator.vibrate?.(12); }, 550) };
+});
+renderer.domElement.addEventListener('pointermove', (ev) => { if (lp && Math.hypot(ev.clientX - lp.x, ev.clientY - lp.y) > 10) clearTimeout(lp.t); });
+for (const t of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(t, () => clearTimeout(lp?.t));
+
 // ---------- search
 const Q = $('q'), SR = $('sres'); let sItems = [], sOn = 0;
 const KINDW = { miner: 'miner', miners: 'miner', pool: 'pool', pools: 'pool', token: 'token', tokens: 'token', contract: 'contract', contracts: 'contract', burn: 'burn', wallet: 'wallet', wallets: 'wallet', whale: 'whale', whales: 'whale', stable: 'stable', stablecoin: 'stable' };
@@ -813,16 +902,17 @@ Q.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { Q.value = ''; SR.style.display = 'none'; Q.blur(); e.stopPropagation(); }
 });
 addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement !== Q) { e.preventDefault(); Q.focus(); } });
-addEventListener('pointerdown', (e) => { if (!$('search').contains(e.target)) SR.style.display = 'none'; });
-window.__pulse = { select, deselect, N, nameOf };
+addEventListener('pointerdown', (e) => { if (!(e.target instanceof Node) || !$('search').contains(e.target)) SR.style.display = 'none'; });
+window.__pulse = { select, deselect, N, nameOf, whale, toggleTop };
 
 // ---------- context menu, toast, copy, screenshot
 function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 1800); }
 function copy(t) { navigator.clipboard?.writeText(t).then(() => toast('address copied'), () => toast(t)); }
 function hideCtx() { ctx.style.display = 'none'; }
 function shot() { composer.render(); const a = document.createElement('a'); a.href = renderer.domElement.toDataURL('image/png'); a.download = 'core-pulse-' + head + '.png'; a.click(); toast('screenshot saved'); }
-renderer.domElement.addEventListener('contextmenu', (ev) => {
-  ev.preventDefault(); const n = pick(ev.clientX, ev.clientY); const items = [];
+renderer.domElement.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (ev.pointerType === 'touch' || lp?.x === ev.clientX) return; showCtx(ev.clientX, ev.clientY); });
+function showCtx(cx, cy) {
+  const ev = { clientX: cx, clientY: cy }; const n = pick(cx, cy); const items = [];
   if (n) {
     const a = ADDR[n.i];
     items.push(['t', nameOf(n.i)], ['Zoom in & details', () => select(n), 'click'], ['Copy address', () => copy(a)],
@@ -836,8 +926,8 @@ renderer.domElement.addEventListener('contextmenu', (ev) => {
     if (it[0] === 't') { const d = document.createElement('div'); d.className = 't'; d.textContent = it[1].toUpperCase(); ctx.appendChild(d); continue; }
     const d = document.createElement('div'); d.innerHTML = `<span>${it[0]}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ''}`; d.onclick = () => { sfx.ui(); hideCtx(); it[1](); }; ctx.appendChild(d);
   }
-  ctx.style.display = 'block'; ctx.style.left = Math.min(innerWidth - 230, ev.clientX) + 'px'; ctx.style.top = Math.min(innerHeight - ctx.offsetHeight - 10, ev.clientY) + 'px';
-});
+  ctx.style.display = 'block'; ctx.style.left = Math.max(8, Math.min(innerWidth - 230, ev.clientX)) + 'px'; ctx.style.top = Math.max(8, Math.min(innerHeight - ctx.offsetHeight - 10, ev.clientY)) + 'px';
+}
 addEventListener('click', (e) => { if (!ctx.contains(e.target)) hideCtx(); });
 
 function reticleFrame() {
@@ -870,7 +960,9 @@ function frame() {
     const k = Math.min(1, (performance.now() - replay.start) / replay.dur), now = replay.t0 + (replay.t1 - replay.t0) * k, R = replay.r;
     while (replay.i < R.ev.length && R.ev[replay.i][0] <= now) {
       const e = R.ev[replay.i++]; const a = N.get(e[3]), b = N.get(e[4]); if (a) a.vis = 1; if (b) b.vis = 1;
-      if (comets.length < MAXC - 20) fire(e, replay.hours === 1 ? 1.8 : 1.2);
+      const wl = isWhale(e);
+      if (comets.length < MAXC - 20 || wl) fire(e, replay.hours === 1 ? 1.8 : 1.2, wl ? 2.4 : 1);
+      if (wl === 2 || (wl && replay.hours === 1)) whale(e, wl);
       if (replay.i % (replay.hours === 1 ? 1 : replay.hours === 24 ? 4 : 12) === 0) say(e);
     }
     if (replay.hours === 1) while (replay.bi < R.blocks.length && R.blocks[replay.bi][1] <= now) { const b = R.blocks[replay.bi++]; beam(b[2]); $('blk').textContent = b[0].toLocaleString('en'); }
@@ -965,7 +1057,7 @@ function frame() {
 
 (async () => {
   try { await goLive(); } catch (e) { $('load').textContent = 'CORE RPC NOT REACHABLE – RETRYING…'; setTimeout(() => location.reload(), 8000); return; }
-  $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1100);
+  $('load').style.opacity = 0; setTimeout(() => $('load').remove(), 1100); setTimeout(intro, 1400);
   liveStream(); frame();
 })();
 </script>
