@@ -594,7 +594,7 @@ function statsFrom(r) {
   $('s-px').textContent = px ? '$' + px.toFixed(4) : '–';
 }
 function addSpecials() {
-  const rev = {}; for (const [i, a] of Object.entries(ADDR)) rev[a] = +i;
+  const rev = {}; for (const [i, a] of Object.entries(ADDR)) if (/^\d+$/.test(i)) rev[a] = +i;   // only real indices, not the 'S…' stand-ins
   let k = 0; const keys = Object.keys(SPECIAL);
   for (const a of keys) {
     let i = rev[a]; if (i == null) { i = 'S' + a.slice(2, 8); ADDR[i] = a; }
@@ -635,6 +635,8 @@ function liveStream() {
   es.onmessage = (m) => {
     const d = JSON.parse(m.data); if (d.hello) return;
     Object.assign(ADDR, d.addrs || {}); Object.assign(LAB, d.labels || {}); if (d.px) px = d.px;
+    // a quiet landmark (stand-in id 'S…') becomes active: give its node the real index instead of creating a twin
+    for (const [i, a] of Object.entries(d.addrs || {})) { if (!SPECIAL[a]) continue; const sk = 'S' + a.slice(2, 8), n = N.get(sk); if (n && !N.has(+i)) { N.delete(sk); n.i = +i; N.set(+i, n); } }
     if (mode !== 'live') return;
     let added = false;
     for (const b of d.blocks) {
@@ -1023,7 +1025,7 @@ function frame() {
     n.pos.lerp(n.tgt, 1 - Math.pow(0.02, dt));
     n.flash = Math.max(0, n.flash - dt * 1.2);
     const vis = (mode === 'replay' ? (n.vis ? 1 : n.k === 'miner' ? 1 : 0.12) : 1) * (sel ? hlK(n) / (n === sel ? 1.6 : 1) : 1);
-    const bob = Math.sin(t * 0.6 + n.i) * 0.6;
+    const bob = Math.sin(t * 0.6 + (typeof n.i === 'number' ? n.i : n.seed ??= hash(String(n.i)) * 100)) * 0.6;   // landmarks without activity have string ids ('S…')
     if (n.mesh) {
       const base = n.k === 'miner' ? 1.8 + Math.min(3.2, Math.sqrt(n.blocks) * 0.06) : n.k === 'token' || n.k === 'pool' ? 2.6 + Math.sqrt(n.deg) * 0.35 : 1.8 + Math.sqrt(n.deg) * 0.25;
       n.mesh.position.set(n.pos.x, n.pos.y + bob, n.pos.z);
