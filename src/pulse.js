@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rpc, tokenMeta, formatUnits, callContract, TOPIC_TRANSFER } from './core.js';
+import { rpc, tokenMeta, registry, formatUnits, callContract, TOPIC_TRANSFER } from './core.js';
 import { label } from './explain.js';
 import { latest } from './feeds.js';
 
@@ -161,6 +161,8 @@ let started = false;
 export function startPulse() {
   if (started || process.env.PULSE_OFF === '1') return; started = true;
   setInterval(tick, 3000).unref(); tick().then(() => backfill());
+  setTimeout(() => warmTokens(['cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c', 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', 'cb08d80dfa7ef55232d766392c61aef39c15cd7405cf', 'cb717738e37de5d4cd9ff405d9b77a5f18cf0d51e830', 'cb728dc4c2b09888ed60d88096558503144a183c3f6a', 'cb313b5e681ecd5e6086cc5609bfba595c2b8885488f', 'cb28038a9193bae19a0e4567990774679e27574c2d2d', 'cb22383f562c9f7208844ca4de84e23210d269a7a755', 'cb25a9c8c7dd02429e0e3a49c3910b3d47e0e3e7259a']), 20_000);
+  setInterval(() => warmTokens(['cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c', 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6']), 1800_000).unref();
   setInterval(save, 60_000).unref();
 }
 
@@ -183,6 +185,53 @@ function history(hours) {
 const DOCKIE = 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', CTN = 'cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c';
 const addrCache = new Map(), hitsByIp = new Map();
 setInterval(() => { hitsByIp.clear(); if (addrCache.size > 500) addrCache.clear(); }, 60_000).unref();
+// token facts: metadata, registry entry, explorer info, holder count from all Transfer logs
+const tokCache = new Map(), holderCache = new Map(), holderBusy = new Set();
+async function countHolders(a, decimals) {               // slow for big tokens (CTN ~30 s): runs in the background, cached
+  if (holderBusy.has(a)) return; holderBusy.add(a);
+  try {
+    const head = Number(await rpc('xcb_blockNumber')), bal = new Map(); let n = 0;
+    for (let b = 0; b <= head; b += 2_000_000) {
+      const logs = await rpc('xcb_getLogs', [{ fromBlock: hx(b), toBlock: hx(Math.min(head, b + 1_999_999)), address: a, topics: [TOPIC_TRANSFER] }]);
+      for (const L of logs || []) {
+        if ((L.topics || []).length < 3) continue; n++;
+        const v = BigInt(L.data === '0x' ? '0x0' : L.data), f = topicAddr(L.topics[1]), t = topicAddr(L.topics[2]);
+        bal.set(f, (bal.get(f) || 0n) - v); bal.set(t, (bal.get(t) || 0n) + v);
+      }
+    }
+    const pos = [...bal.entries()].filter(([k, v]) => v > 0n && k !== ZERO).sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0));
+    const total = pos.reduce((s, [, v]) => s + v, 0n) || 1n;
+    const top = [];
+    for (const [addr, v] of pos.slice(0, 10)) {
+      let l = info[addr]?.l || null, k = info[addr]?.k || null;
+      if (!info[addr]) { try { const raw = await label(addr); if (!/^cb[0-9a-f]{4}…/.test(raw)) l = raw.replace(/^the /, ''); } catch { /* none */ } if (addr.endsWith('dead')) { l = 'burn address'; k = 'burn'; } }
+      top.push({ a: addr, i: idx.get(addr) ?? null, l, k, amount: num(v, decimals), share: Number((v * 10000n) / total) / 100 });
+    }
+    holderCache.set(a, { at: Date.now(), holders: pos.length, transfersAll: n, top });
+  } catch (e) { console.error('[pulse] holders', a.slice(0, 8), e.message); }
+  holderBusy.delete(a);
+}
+async function tokenFacts(a) {
+  let base = tokCache.get(a)?.v;
+  if (!base || Date.now() - tokCache.get(a).at > 3600_000) {
+    let meta; try { meta = await tokenMeta(a); } catch { tokCache.set(a, { at: Date.now(), v: null }); return null; }
+    const reg = (await registry()).find((t) => t.address === a) || null;
+    let bi = null;
+    try { const r = await fetch(`https://blockindex.net/api/v2/address/${a}?details=basic`, { signal: AbortSignal.timeout(6000) }); bi = (await r.json()).contractInfo || null; } catch { /* explorer optional */ }
+    const clean = (x) => (x == null ? null : Number(String(x).replace(/,/g, '')));
+    base = { name: meta.name, symbol: meta.symbol, decimals: meta.decimals, totalSupply: clean(meta.totalSupply), circulating: clean(bi?.circulatingSupply),
+      official: !!reg, categories: reg?.categories || [], web: bi?.web || reg?.url || null, icon: bi?.icon || null };
+    tokCache.set(a, { at: Date.now(), v: base });
+  }
+  if (!base) return null;
+  const h = holderCache.get(a);
+  if (!h || Date.now() - h.at > 1800_000) countHolders(a, base.decimals);
+  return { ...base, holders: h?.holders ?? null, transfersAll: h?.transfersAll ?? null, top: h?.top || [], pending: !h };
+}
+export function warmTokens(list) {                       // precompute the landmarks after start
+  (async () => { for (const a of list) { try { await tokenFacts(a); while (holderBusy.size) await new Promise((r) => setTimeout(r, 1000)); } catch { /* next */ } } })();
+}
+
 async function details(a) {
   const c = addrCache.get(a); if (c && Date.now() - c.at < 20_000) return c.v;
   const i = idx.get(a), mine = [], toks = new Set([DOCKIE, CTN]);
@@ -204,20 +253,21 @@ async function details(a) {
   const bal = async (t) => {
     try { const { d, sym } = await dec(t); const r = await callContract(t, 'balanceOf(address)', [a], ['uint256']); return { token: t, symbol: t === DOCKIE ? 'dOckie' : sym || t.slice(0, 6), amount: num(r.values[0], d) }; } catch { return null; }
   };
-  const [xcb, code, tokens] = await Promise.all([
+  const [xcb, code, tokens, token] = await Promise.all([
     rpc('xcb_getBalance', [a, 'latest']).then((h) => num(h, 18)).catch(() => null),
     isContract(a),
     Promise.all([...toks].slice(0, 8).map(bal)),
+    isContract(a).then((isC) => (isC ? tokenFacts(a) : null)),
   ]);
   const name = (j) => { const x = st.addrs[j]; return { i: j, a: x, l: info[x]?.l || null, k: info[x]?.k || 'wallet' }; };
   const v = {
-    address: a, i, info: info[a] || null, contract: code, xcb, px: latest('xcb'),
+    address: a, i, info: info[a] || null, contract: code, xcb, px: latest('xcb'), token,
     tokens: tokens.filter((t) => t && t.amount > 0),
     window: { from: st.blocks[0]?.[1] || null, inXcb: inX, outXcb: outX, txIn: nIn, txOut: nOut, first, last, blocksMined: blocks, transfers: flows, volume: flowVol },
     counterparties: [...cp.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([j, n]) => ({ ...name(j), n })),
     recent: mine.slice(-40).reverse().map((e) => ({ ts: e[0], block: e[1], kind: e[2], out: e[3] === i, flow: e[3] !== i && e[4] !== i, from: name(e[3]), to: name(e[4]), other: name(e[3] === i ? e[4] : e[3]), amount: +(+e[5]).toPrecision(6), token: e[6] >= 0 ? name(e[6]) : null, tx: e[7] })),
   };
-  addrCache.set(a, { at: Date.now(), v }); return v;
+  addrCache.set(a, { at: v.token?.pending ? Date.now() - 17_000 : Date.now(), v }); return v;
 }
 
 let pageCache = null;

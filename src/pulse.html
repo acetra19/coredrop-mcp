@@ -100,6 +100,8 @@ canvas{cursor:none}
 .btn{background:rgba(25,240,255,.1);border:1px solid rgba(25,240,255,.25);color:var(--ink);font:10px Orb,sans-serif;letter-spacing:.12em;padding:5px 8px;border-radius:5px;cursor:pointer;text-decoration:none;white-space:nowrap}
 .btn:hover{background:rgba(25,240,255,.2);color:#fff}
 #detail .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#detail .tkhd{display:flex;gap:10px;align-items:center;font-size:13px}#detail .tkhd img{width:36px;height:36px;border-radius:50%}#detail .tkhd b{font:600 14px Orb,sans-serif;color:#fff;font-weight:600}
+#detail .tags{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}#detail .tag{font-size:10px;padding:3px 7px;border-radius:4px;border:1px solid rgba(255,255,255,.15);opacity:.75}#detail .tag.ok{border-color:rgba(61,255,154,.5);color:#3dff9a;opacity:1}
 #detail .spin{opacity:.6;font-size:12px;padding:20px 0}
 #ctx{position:fixed;z-index:7;padding:5px;min-width:210px;display:none;pointer-events:auto}
 #ctx div{font-size:12px;padding:8px 12px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:16px}
@@ -644,7 +646,19 @@ async function openDetail(n) {
   let d; try { d = await (await fetch(api('/addr?a=' + a))).json(); } catch { D.innerHTML = '<div class="spin">could not load details</div>'; return; }
   if (sel !== n) return;
   const W = d.window, usd = d.xcb != null && d.px ? ` ≈ $${fmt(d.xcb * d.px)}` : '';
-  let h = `<div class="sec">BALANCE</div><div class="bal">${d.xcb == null ? '–' : fmt(d.xcb)}<small>XCB${usd}</small></div>`;
+  let h = '';
+  if (d.token) {
+    const T = d.token, tags = [T.official ? '<span class="tag ok">✓ OFFICIAL CORE REGISTRY</span>' : '<span class="tag">not in official registry</span>', ...T.categories.map((c) => `<span class="tag">${c}</span>`)].join('');
+    h += `<div class="sec">TOKEN</div><div class="tkhd">${T.icon ? `<img src="${T.icon}" alt="">` : ''}<div><b>${T.name || '?'}</b><br><span style="opacity:.6">${T.symbol || ''} · ${T.decimals} decimals</span></div></div><div class="tags">${tags}</div><div class="grid">`;
+    h += `<div class="cell"><span>total supply</span><b>${T.totalSupply != null ? T.totalSupply.toLocaleString('en') : '–'}</b></div>`;
+    h += `<div class="cell"><span>circulating (explorer)</span><b>${T.circulating != null ? T.circulating.toLocaleString('en') : '–'}</b></div>`;
+    h += `<div class="cell"><span>holders</span><b>${T.holders != null ? T.holders.toLocaleString('en') : 'counting…'}</b></div>`;
+    h += `<div class="cell"><span>transfers ever</span><b>${T.transfersAll != null ? T.transfersAll.toLocaleString('en') : 'counting…'}</b></div></div>`;
+    if (T.top.length) h += '<div class="sec">TOP HOLDERS</div>' + T.top.map((x, k) => `<div class="cp" data-a="${x.a}" data-i="${x.i ?? ''}"><span><span style="opacity:.4">${k + 1}.</span> ${x.l || short(x.a)}</span><span>${fmt(x.amount)} <span style="opacity:.5">· ${x.share.toFixed(x.share < 1 ? 2 : 1)}%</span></span></div>`).join('');
+    if (T.pending) setTimeout(() => { if (sel === n) openDetail(n); }, 6000);
+    if (T.web) h += `<div class="acts"><a class="btn" href="${T.web}" target="_blank" rel="noopener">WEBSITE ↗</a></div>`;
+  }
+  h += `<div class="sec">${d.token ? 'HELD BY THIS CONTRACT' : 'BALANCE'}</div><div class="bal">${d.xcb == null ? '–' : fmt(d.xcb)}<small>XCB${usd}</small></div>`;
   if (d.tokens.length) h += d.tokens.map((t) => `<div class="tk"><span>${t.symbol}</span><span>${fmt(t.amount)}</span></div>`).join('');
   h += `<div class="sec">LAST ${Math.max(1, Math.round((Date.now() / 1000 - (W.from || Date.now() / 1000)) / 86400))} DAYS</div><div class="grid">`;
   if (W.blocksMined) h += `<div class="cell"><span>blocks mined</span><b>${W.blocksMined.toLocaleString('en')}</b></div><div class="cell"><span>share of all blocks</span><b>${(100 * W.blocksMined / Math.max(1, BLOCKS.length * 7 || 1)).toFixed(1)}%</b></div>`;
@@ -665,7 +679,7 @@ async function openDetail(n) {
     }).join('');
   } else h += '<div class="spin">no movements in the stored window</div>';
   D.innerHTML = h;
-  D.querySelectorAll('.cp').forEach((el) => el.onclick = () => { const m = N.get(+el.dataset.i) || N.get(el.dataset.i); m ? select(m) : toast('not on the map in this view'); });
+  D.querySelectorAll('.cp').forEach((el) => el.onclick = () => { const m = el.dataset.i !== '' && (N.get(+el.dataset.i) || N.get(el.dataset.i)); if (m) select(m); else if (el.dataset.a) lookup(el.dataset.a); else toast('not on the map in this view'); });
 }
 $('d-x').onclick = deselect;
 
