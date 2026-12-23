@@ -91,7 +91,7 @@ function pushTikTok(r, url) {
 }
 
 // ---------- daily target: one big account a day, a reply or quote on one of its posts = bonus (Flo 22.12.) ----------
-const TARGETS_DEFAULT = ['CoreCoinCC'];
+const TARGETS_DEFAULT = ['elonmusk'];
 const targetsList = () => (db.targets && db.targets.length ? db.targets : TARGETS_DEFAULT);
 function targetOf(day) { if (db.targetDay?.day === day) return db.targetDay.handle; const L = targetsList(); const n = Math.floor(Date.parse(day + 'T12:00:00Z') / 86400_000); return L[((n % L.length) + L.length) % L.length]; }
 const profiles = new Map(); // handle -> {at, p}
