@@ -130,9 +130,13 @@ const SPECIALS = [
   { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook', ja: 'dOckie Hookについてのレイド', zh: '关于 dOckie Hook 的突袭', nl: 'Een raid over dOckie Hook' },
 ];
 const dayKey = (t = Date.now()) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
+// every day one special is a real reply under a bigger account (Flo 24.12.: replies reach people, dumping on the own wall does not)
+const REPLY_FOLLOWERS = 1000;
+const REPLY_SPECIAL = { id: 'reply', icon: '💬', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() !== h && (t._replyFollowers ?? 0) >= REPLY_FOLLOWERS,
+  en: 'A real reply under a post of an account with 1,000+ followers', de: 'Eine echte Antwort unter einem Post eines Accounts mit 1.000+ Followern', ja: 'フォロワー1,000人以上のアカウントの投稿に本気の返信', zh: '在粉丝 1,000+ 的账号帖子下发一条真诚的回复', nl: 'Een echt antwoord onder een post van een account met 1.000+ volgers' };
 function specialsOf(day) {
   const r = (i) => crypto.createHash('sha256').update('raid|' + day + '|' + i).digest().readUInt32BE(0);
-  return SPECIALS.map((s, i) => [r(i), s]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((e) => e[1]);
+  return [REPLY_SPECIAL, ...SPECIALS.map((s, i) => [r(i), s]).sort((a, b) => a[0] - b[0]).slice(0, 2).map((e) => e[1])];
 }
 
 // ---------- store ----------
@@ -246,6 +250,7 @@ async function raid(r, link) {
   if (others.some((x) => similar(sh, new Set(x.sh || [])) >= 0.6)) throw new Error('Too close to someone else\'s raid. Use your own words.');
   const last = D.raids.reduce((a, x) => Math.max(a, x.postedAt || 0), 0);
   if (last && Math.abs(at - last) < GAP * 1000) throw new Error(`Leave at least ${GAP / 60} minutes between two raids.`);
+  if (fremd && specialsOf(day).some((s) => s.id === 'reply' && !D.specials.reply)) t._replyFollowers = (await profileOf(String(t.replying_to))).followers;
   // the first open special of the day this post fulfils
   const sp = specialsOf(day).find((s) => !D.specials[s.id] && s.test(t, r.handle));
   const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id, reply: fremd || undefined, target: onTarget || undefined };
