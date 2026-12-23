@@ -40,7 +40,7 @@ const DATA = process.env.RAIDERS_DATA || path.join(HERE, '..', 'data', 'raiders.
 export const TAG = '#coreraiders';
 export const PER_DAY = 10;
 const GAP = 600; // seconds between two raids (post times), against bursts
-const REPLY_MAX = 3; // replies under other people's posts that count per day (Flo 22.12.: 3 instead of 1)
+const REPLY_MAX = 8; // replies under other people's posts that count per day (Flo 22.12.: 3, Flo 24.12.: 8, real replies beat dumping on the own wall)
 const TARGET_BONUS = () => Number(process.env.RAIDERS_TARGET_BONUS || 100); // dOckie for hitting the daily target
 
 // ---------- TikTok mission (Flo 22.12.): upload a Core / coredrop video on TikTok = 1,000 dOckie, once a day, unlocked after 3 raids ----------
