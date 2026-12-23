@@ -21,11 +21,14 @@ const topicAddr = (t) => String(t || '').slice(-44).toLowerCase();
 let st = { head: 0, tail: 0, addrs: [], blocks: [], ev: [] };
 const idx = new Map();
 const info = {};                                         // addr -> { l: label, k: kind }
+// public names for coredrop's own wallets (approved by the owner 24.12.2026)
+const KNOWN = { cb0979a8eea507596a0057b88321aeba738b39aa0c61: 'coredrop treasury', cb325158c3349d097a179198d46b0cfad3f96ed298c2: 'coredrop prize pool' };
 try {
   const j = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   st = { ...st, ...j }; Object.assign(info, j.info || {});
   st.addrs.forEach((a, i) => idx.set(a, i));
 } catch { /* first start */ }
+for (const [a, l] of Object.entries(KNOWN)) if (info[a]) info[a].l = l;
 
 function A(a) {
   a = String(a || ZERO).toLowerCase();
@@ -54,6 +57,7 @@ async function labelWorker() {
       else if (raw.includes('(ORIC') || raw.includes('(')) { l = raw.split(' (')[0]; k = (await isContract(a)) ? 'contract' : 'wallet'; }
       else if (await isContract(a)) k = 'contract';
       if (a.endsWith('dead')) { k = 'burn'; l = 'burn address'; }
+      if (KNOWN[a]) l = KNOWN[a];
       info[a] = { ...(info[a] || {}), k: info[a]?.m ? 'miner' : k, l, m: info[a]?.m || 0 };
       fresh.labels[a] = info[a];
     } catch { /* retry later */ labelQ.add(a); break; }
@@ -203,7 +207,7 @@ async function countHolders(a, decimals) {               // slow for big tokens 
     const total = pos.reduce((s, [, v]) => s + v, 0n) || 1n;
     const top = [];
     for (const [addr, v] of pos.slice(0, 10)) {
-      let l = info[addr]?.l || null, k = info[addr]?.k || null;
+      let l = KNOWN[addr] || info[addr]?.l || null, k = info[addr]?.k || null;
       if (!info[addr]) { try { const raw = await label(addr); if (!/^cb[0-9a-f]{4}…/.test(raw)) l = raw.replace(/^the /, ''); } catch { /* none */ } if (addr.endsWith('dead')) { l = 'burn address'; k = 'burn'; } }
       top.push({ a: addr, i: idx.get(addr) ?? null, l, k, amount: num(v, decimals), share: Number((v * 10000n) / total) / 100 });
     }
