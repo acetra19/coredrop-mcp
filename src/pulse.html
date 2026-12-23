@@ -654,7 +654,7 @@ async function openDetail(n) {
     h += `<div class="cell"><span>circulating (explorer)</span><b>${T.circulating != null ? T.circulating.toLocaleString('en') : '–'}</b></div>`;
     h += `<div class="cell"><span>holders</span><b>${T.holders != null ? T.holders.toLocaleString('en') : 'counting…'}</b></div>`;
     h += `<div class="cell"><span>transfers ever</span><b>${T.transfersAll != null ? T.transfersAll.toLocaleString('en') : 'counting…'}</b></div></div>`;
-    if (T.top.length) h += '<div class="sec">TOP HOLDERS</div>' + T.top.map((x, k) => `<div class="cp" data-a="${x.a}" data-i="${x.i ?? ''}"><span><span style="opacity:.4">${k + 1}.</span> ${x.l || short(x.a)}</span><span>${fmt(x.amount)} <span style="opacity:.5">· ${x.share.toFixed(x.share < 1 ? 2 : 1)}%</span></span></div>`).join('');
+    if (T.top.length) h += '<div class="sec">TOP HOLDERS</div>' + T.top.map((x, k) => `<div class="cp" data-a="${x.a}" data-i="${x.i ?? ''}"><span><span style="opacity:.4">${k + 1}.</span> ${x.l || short(x.a)}</span><span>${fmt(x.amount)} <span style="opacity:.5">· ${x.share < 0.01 ? '&lt;0.01' : x.share.toFixed(x.share < 1 ? 2 : 1)}%</span></span></div>`).join('');
     if (T.pending) setTimeout(() => { if (sel === n) openDetail(n); }, 6000);
     if (T.web) h += `<div class="acts"><a class="btn" href="${T.web}" target="_blank" rel="noopener">WEBSITE ↗</a></div>`;
   }
