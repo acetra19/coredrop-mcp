@@ -39,6 +39,10 @@ canvas{display:block}
 #feed{left:16px;bottom:18px;width:min(380px,calc(100vw - 32px));padding:8px 10px;max-height:40vh;overflow:hidden}
 #feed .ev{font-size:12px;line-height:1.35;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.05);display:flex;gap:8px;align-items:flex-start;animation:in .5s ease-out}
 #feed .ev:last-child{border:0}
+#feed{pointer-events:auto}
+.lk{cursor:pointer;border-bottom:1px dotted rgba(25,240,255,.35);transition:color .15s}
+.lk:hover{color:var(--c);border-bottom-color:var(--c)}
+#feed .ev small a{color:inherit;text-decoration:none}#feed .ev small a:hover{color:var(--c)}
 #feed .dot{flex:0 0 8px;height:8px;border-radius:50%;margin-top:4px}
 #feed .ev small{opacity:.5;display:block;font-size:10px}
 #feed h3{font-family:Orb,sans-serif;font-size:10px;letter-spacing:.2em;opacity:.55;margin:2px 4px 4px;font-weight:400}
@@ -449,19 +453,19 @@ const bez = (p0, p1, lift, t, out) => {
 // ---------------------------------------------------------------- feed (plain language)
 const feed = $('feed');
 function say(e) {
-  const from = nameOf(e[3]), to = nameOf(e[4]);
+  const L = (i) => `<b class="lk" data-i="${i}">${nameOf(i)}</b>`, from = L(e[3]), to = L(e[4]);
   let what;
-  if (e[2] === 'x') what = `<b>${from}</b> sent <b>${fmt(e[5])} XCB</b> to <b>${to}</b>`;
+  if (e[2] === 'x') what = `${from} sent <b>${fmt(e[5])} XCB</b> to ${to}`;
   else if (e[2] === 't') {
     const sym = nameOf(e[6]);
-    what = kindOf(e[4]) === 'pool' ? `<b>${from}</b> put <b>${fmt(e[5])} ${sym}</b> into the ${to}` : kindOf(e[3]) === 'pool' ? `the ${from} paid out <b>${fmt(e[5])} ${sym}</b> to <b>${to}</b>`
-      : kindOf(e[4]) === 'burn' ? `<b>${from}</b> burned <b>${fmt(e[5])} ${sym}</b> 🔥` : `<b>${from}</b> sent <b>${fmt(e[5])} ${sym}</b> to <b>${to}</b>`;
-  } else if (e[2] === 'n') what = `<b>${from}</b> deployed a new contract`;
-  else what = `<b>${from}</b> called contract <b>${to}</b>`;
+    what = kindOf(e[4]) === 'pool' ? `${from} put <b>${fmt(e[5])} ${sym}</b> into the ${to}` : kindOf(e[3]) === 'pool' ? `the ${from} paid out <b>${fmt(e[5])} ${sym}</b> to ${to}`
+      : kindOf(e[4]) === 'burn' ? `${from} burned <b>${fmt(e[5])} ${sym}</b> 🔥` : `${from} sent <b>${fmt(e[5])} ${L(e[6])}</b> to ${to}`;
+  } else if (e[2] === 'n') what = `${from} deployed a new contract`;
+  else what = `${from} called contract ${to}`;
   const d = document.createElement('div'); d.className = 'ev';
   const c = '#' + new THREE.Color(evColor(e)).getHexString();
   const ago = new Date(e[0] * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  d.innerHTML = `<span class="dot" style="background:${c};box-shadow:0 0 8px ${c}"></span><span>${what}<small>block ${e[1].toLocaleString('en')} · ${ago}</small></span>`;
+  d.innerHTML = `<span class="dot" style="background:${c};box-shadow:0 0 8px ${c}"></span><span>${what}<small><a href="${EXPL}/block/${e[1]}" target="_blank" rel="noopener">block ${e[1].toLocaleString('en')} ↗</a> · ${ago}</small></span>`;
   feed.insertBefore(d, feed.children[1] || null);
   while (feed.children.length > 7) feed.lastChild.remove();
 }
@@ -674,7 +678,8 @@ async function openDetail(n) {
     h += '<div class="sec">LATEST MOVEMENTS</div>' + d.recent.slice(0, 25).map((m) => {
       const what = m.kind === 'x' ? `${fmt(m.amount)} XCB` : m.kind === 't' ? `${fmt(m.amount)} ${m.token ? nm(m.token) : ''}` : m.kind === 'n' ? 'new contract' : 'contract call';
       const arrow = m.flow ? '⇄' : m.kind === 'c' || m.kind === 'n' ? '◆' : m.out ? '→' : '←', col = m.flow ? '#19f0ff' : m.out ? '#ff8fd8' : '#3dff9a';
-      const who = m.flow ? `${nm(m.from)} → ${nm(m.to)}` : `${m.out ? 'to' : 'from'} ${nm(m.other)}`;
+      const lk = (o) => `<span class="lk" data-i="${o.i ?? ''}" data-a="${o.a}">${nm(o)}</span>`;
+      const who = m.flow ? `${lk(m.from)} → ${lk(m.to)}` : `${m.out ? 'to' : 'from'} ${lk(m.other)}`;
       return `<div class="mv"><span class="ar" style="color:${col}">${arrow}</span><span>${what} <span style="opacity:.6">${who}</span><br><span style="opacity:.4;font-size:10px">${ago(m.ts)} · block ${m.block.toLocaleString('en')}</span></span><a href="${EXPL}/tx/${m.tx}" target="_blank" rel="noopener">TX ↗</a></div>`;
     }).join('');
   } else h += '<div class="spin">no movements in the stored window</div>';
@@ -682,6 +687,14 @@ async function openDetail(n) {
   D.querySelectorAll('.cp').forEach((el) => el.onclick = () => { const m = el.dataset.i !== '' && (N.get(+el.dataset.i) || N.get(el.dataset.i)); if (m) select(m); else if (el.dataset.a) lookup(el.dataset.a); else toast('not on the map in this view'); });
 }
 $('d-x').onclick = deselect;
+
+// ---------- clickable names (feed + detail panel)
+function goAddr(i, a) {
+  const n = i !== undefined && i !== '' ? (N.get(+i) || N.get(i)) : null;
+  if (n) return select(n);
+  const addr = a || ADDR[i]; if (addr) lookup(addr); else toast('not on the map in this view');
+}
+document.addEventListener('click', (ev) => { const el = ev.target.closest?.('.lk'); if (!el) return; ev.preventDefault(); goAddr(el.dataset.i, el.dataset.a); });
 
 // ---------- search
 const Q = $('q'), SR = $('sres'); let sItems = [], sOn = 0;

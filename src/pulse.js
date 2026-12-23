@@ -22,7 +22,7 @@ let st = { head: 0, tail: 0, addrs: [], blocks: [], ev: [] };
 const idx = new Map();
 const info = {};                                         // addr -> { l: label, k: kind }
 // public names for coredrop's own wallets (approved by the owner 24.12.2026)
-const KNOWN = { cb0979a8eea507596a0057b88321aeba738b39aa0c61: 'coredrop treasury', cb325158c3349d097a179198d46b0cfad3f96ed298c2: 'coredrop prize pool' };
+const KNOWN = { cb0979a8eea507596a0057b88321aeba738b39aa0c61: 'coredrop treasury', cb325158c3349d097a179198d46b0cfad3f96ed298c2: 'coredrop prize pool', cb59b382fcdf57e806d381dcee8c91946589a77ff310: 'dOckie deployer' };
 try {
   const j = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   st = { ...st, ...j }; Object.assign(info, j.info || {});
