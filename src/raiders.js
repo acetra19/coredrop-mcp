@@ -10,6 +10,7 @@
 //   POST /raiders/api/admin       {token, action: list|approve|block|recheck|resolved|pay, id}
 // Rewards are credited at once and paid once a week (Monday, for the weeks before) from the prize wallet,
 // after the farm check and a spot check that the posts are still online. Every check of a post uses the public fxtwitter API.
+import { hookBestOf } from './hook.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -127,6 +128,10 @@ const SPECIALS = [
   { id: 'thread', icon: '🧵', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() === h, en: 'Reply to one of your own raids (thread)', de: 'Antworte auf einen deiner eigenen Raids (Thread)', ja: '自分のレイドに返信(スレッド)', zh: '回复你自己的一条突袭（帖子串）', nl: 'Reageer op een van je eigen raids (thread)' },
   { id: 'long', icon: '📜', test: (t) => words(t).length >= 30 || (CJK.test(bare(t)) && bare(t).length >= 80), en: 'A long raid: at least 30 words', de: 'Ein langer Raid: mindestens 30 Wörter', ja: '長いレイド:30語以上', zh: '长突袭：至少 30 个词', nl: 'Een lange raid: minstens 30 woorden' },
   { id: 'callout', icon: '🎯', test: (t) => /callout/i.test(fullText(t)), en: 'A raid about CalloutCore', de: 'Ein Raid über CalloutCore', ja: 'CalloutCoreについてのレイド', zh: '关于 CalloutCore 的突袭', nl: 'Een raid over CalloutCore' },
+  { id: 'hooktime', icon: '⏱', test: (t) => {               // Flo 24.12.: post your dOckie Hook time of the day; a time faster than your real best does not count
+      const best = t._hookBest; if (best == null || !/hook/i.test(fullText(t))) return false;
+      return [...String(t.text || '').matchAll(/(\d{1,3})[.,](\d{2})\s*(?:s\b|sec|秒)?/g)].some((m) => +(m[1] + '.' + m[2]) >= best - 0.005);
+    }, en: 'Post your dOckie Hook time of today (play first, then share it)', de: 'Poste deine dOckie-Hook-Zeit von heute (erst spielen, dann teilen)', ja: '今日のdOckie Hookのタイムを投稿(まずプレイしてからシェア)', zh: '发布你今天的 dOckie Hook 成绩（先玩，再分享）', nl: 'Post je dOckie Hook-tijd van vandaag (eerst spelen, dan delen)' },
   { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook', ja: 'dOckie Hookについてのレイド', zh: '关于 dOckie Hook 的突袭', nl: 'Een raid over dOckie Hook' },
 ];
 const dayKey = (t = Date.now()) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
@@ -250,6 +255,7 @@ async function raid(r, link) {
   if (others.some((x) => similar(sh, new Set(x.sh || [])) >= 0.6)) throw new Error('Too close to someone else\'s raid. Use your own words.');
   const last = D.raids.reduce((a, x) => Math.max(a, x.postedAt || 0), 0);
   if (last && Math.abs(at - last) < GAP * 1000) throw new Error(`Leave at least ${GAP / 60} minutes between two raids.`);
+  if (specialsOf(day).some((s) => s.id === 'hooktime' && !D.specials.hooktime)) t._hookBest = hookBestOf(r.id, day);
   if (fremd && specialsOf(day).some((s) => s.id === 'reply' && !D.specials.reply)) t._replyFollowers = (await profileOf(String(t.replying_to))).followers;
   // the first open special of the day this post fulfils
   const sp = specialsOf(day).find((s) => !D.specials[s.id] && s.test(t, r.handle));

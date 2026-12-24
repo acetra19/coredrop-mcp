@@ -92,6 +92,8 @@ function monthBoard(month, limit = 20) {
   }
   return Object.entries(pts).sort((a, b) => b[1].points - a[1].points || b[1].wins - a[1].wins).slice(0, limit).map(([uid, e], i) => ({ place: i + 1, uid, ...pubName(uid), ...e }));
 }
+/** A player's best finished time of a day (Core Raiders special 'hooktime'), null if no finish. */
+export const hookBestOf = (uid, day) => db.days[day]?.players?.[uid]?.best ?? null;
 /** Best time of a day, for the CalloutCore Christmas question. */
 setHookStats((day) => { const D = db.days[day]; return D ? { best: board(D, 1)[0]?.time ?? null } : null; });
 const lastSubmit = new Map();
