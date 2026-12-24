@@ -136,8 +136,8 @@ body.sel #stats{opacity:0;pointer-events:none}body.sel #legend{opacity:0}
 @media (max-width:1180px){#search{left:16px;right:16px;transform:none;width:auto;top:auto;bottom:140px;min-width:0}#foot{display:none}}
 @media (max-width:760px){#search{bottom:auto;top:84px}#search kbd{display:none}}
 
-#intro{background:rgba(3,10,18,.92);position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;padding:26px 30px;width:min(480px,calc(100vw - 32px));text-align:center;pointer-events:auto;cursor:pointer;opacity:0;transition:opacity .8s}
-#intro.on{opacity:1}
+#intro{background:rgba(3,10,18,.92);position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;padding:26px 30px;width:min(480px,calc(100vw - 32px));text-align:center;pointer-events:none;cursor:none;opacity:0;transition:opacity .8s}
+#intro.on{opacity:1;pointer-events:auto;cursor:pointer}
 #intro h4{font:600 13px Orb,sans-serif;letter-spacing:.3em;color:var(--c);margin-bottom:14px}
 #intro p{font-size:14px;line-height:1.7;color:#fff}
 #intro p i{font-style:normal;color:var(--c)}
@@ -863,9 +863,9 @@ setInterval(renderTop, 15000);
 
 // ---------- first visit intro
 function intro() {
-  try { if (localStorage.pulseIntro) return; } catch { /* show */ }
-  const I = $('intro'); I.innerHTML = I.innerHTML.replaceAll('TAPCLICK', mobile ? 'TAP' : 'CLICK'); I.classList.add('on');
-  const done = () => { I.classList.remove('on'); setTimeout(() => I.remove(), 900); try { localStorage.pulseIntro = '1'; } catch { /* fine */ } removeEventListener('pointerdown', done, true); removeEventListener('keydown', done, true); };
+  const I = $('intro');
+  try { if (localStorage.pulseIntro) { I.remove(); return; } } catch { /* show */ } I.innerHTML = I.innerHTML.replaceAll('TAPCLICK', mobile ? 'TAP' : 'CLICK'); I.classList.add('on');
+  const done = () => { if (!I.isConnected) return; I.classList.remove('on'); setTimeout(() => I.remove(), 900); try { localStorage.pulseIntro = '1'; } catch { /* fine */ } removeEventListener('pointerdown', done, true); removeEventListener('keydown', done, true); };
   setTimeout(() => { addEventListener('pointerdown', done, true); addEventListener('keydown', done, true); }, 400);
   setTimeout(done, 12000);
 }
