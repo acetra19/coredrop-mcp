@@ -93,7 +93,18 @@ function monthBoard(month, limit = 20) {
   return Object.entries(pts).sort((a, b) => b[1].points - a[1].points || b[1].wins - a[1].wins).slice(0, limit).map(([uid, e], i) => ({ place: i + 1, uid, ...pubName(uid), ...e }));
 }
 /** A player's best finished time of a day (Core Raiders special 'hooktime'), null if no finish. */
-export const hookBestOf = (uid, day) => db.days[day]?.players?.[uid]?.best ?? null;
+// Raiders counts German days, the Hook course changes at 00:00 UTC: between 00:00 and 01:00 German time
+// a fresh run still lands on the previous course day, so also look there if the run was today German time.
+const berlinDay = (t) => new Date(t).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
+export const hookBestOf = (uid, day) => {
+  let best = null;
+  for (const k of [day, prevDay(day)]) {
+    const p = db.days[k]?.players?.[uid];
+    if (p?.best == null || (k !== day && !(p.at && berlinDay(p.at) === day))) continue;
+    best = best == null ? p.best : Math.min(best, p.best);
+  }
+  return best;
+};
 /** Best time of a day, for the CalloutCore Christmas question. */
 setHookStats((day) => { const D = db.days[day]; return D ? { best: board(D, 1)[0]?.time ?? null } : null; });
 const lastSubmit = new Map();

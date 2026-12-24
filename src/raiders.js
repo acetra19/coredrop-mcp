@@ -7,7 +7,7 @@
 //   POST /raiders/api/tiktok/link {link}   link a TikTok account (video with the code in its description)
 //   POST /raiders/api/tiktok      {link}   daily TikTok mission (after 3 raids): a Core / coredrop video = 1,000 dOckie
 //   GET  /raiders/api/board       today's raiders (names only) and the pot state
-//   POST /raiders/api/admin       {token, action: list|approve|block|recheck|resolved|pay, id}
+//   POST /raiders/api/admin       {token, action: list|approve|block|recheck|resolved|pay|special, id} (special: + special, post)
 // Rewards are credited at once and paid once a week (Monday, for the weeks before) from the prize wallet,
 // after the farm check and a spot check that the posts are still online. Every check of a post uses the public fxtwitter API.
 import { hookBestOf } from './hook.js';
@@ -130,7 +130,10 @@ const SPECIALS = [
   { id: 'callout', icon: '🎯', test: (t) => /callout/i.test(fullText(t)), en: 'A raid about CalloutCore', de: 'Ein Raid über CalloutCore', ja: 'CalloutCoreについてのレイド', zh: '关于 CalloutCore 的突袭', nl: 'Een raid over CalloutCore' },
   { id: 'hooktime', icon: '⏱', test: (t) => {               // Flo 24.12.: post your dOckie Hook time of the day; a time faster than your real best does not count
       const best = t._hookBest; if (best == null || !/hook/i.test(fullText(t))) return false;
-      return [...String(t.text || '').matchAll(/(\d{1,3})[.,](\d{2})\s*(?:s\b|sec|秒)?/g)].some((m) => +(m[1] + '.' + m[2]) >= best - 0.005);
+      const txt = String(t.text || ''), ok = (v) => v >= best - 0.005;
+      // "14.94 s" / "14,94" or whole seconds with a unit ("under 20 seconds", "15 Sekunden", "15秒"); a number below the real best never counts
+      return [...txt.matchAll(/(?<!\d)(\d{1,3})[.,](\d{1,2})(?!\d)/g)].some((m) => ok(+(m[1] + '.' + m[2])))
+        || [...txt.matchAll(/(?<![\d.,])(\d{1,3})\s*(?:s\b|secs?\b|seconds?\b|sek\b|sekunden\b|seconden\b|秒)/gi)].some((m) => ok(+m[1]));
     }, en: 'Post your dOckie Hook time of today (play first, then share it)', de: 'Poste deine dOckie-Hook-Zeit von heute (erst spielen, dann teilen)', ja: '今日のdOckie Hookのタイムを投稿(まずプレイしてからシェア)', zh: '发布你今天的 dOckie Hook 成绩（先玩，再分享）', nl: 'Post je dOckie Hook-tijd van vandaag (eerst spelen, dan delen)' },
   { id: 'hook', icon: '🪝', test: (t) => /hook/i.test(fullText(t)), en: 'A raid about dOckie Hook', de: 'Ein Raid über dOckie Hook', ja: 'dOckie Hookについてのレイド', zh: '关于 dOckie Hook 的突袭', nl: 'Een raid over dOckie Hook' },
 ];
@@ -339,6 +342,11 @@ function admin(b) {
   if (b.action === 'target_today') { const h = String(b.handle || '').replace(/^@/, '').trim(); if (!/^\w{1,15}$/.test(h)) throw new Error('bad handle'); db.targetDay = { day: dayKey(), handle: h }; save(); return { today: targetOf(dayKey()) }; }
   if (b.action === 'targets') { if (Array.isArray(b.list)) { db.targets = b.list.map((x) => String(x).replace(/^@/, '').trim()).filter((x) => /^\w{1,15}$/.test(x)); save(); } return { targets: targetsList(), today: targetOf(dayKey()) }; }
   if (!r) throw new Error('unknown id');
+  if (b.action === 'special') { // credit a special of today by hand for an already counted raid (e.g. a check that failed by mistake)
+    const day = dayKey(), D = today(r, day), sp = specialsOf(day).find((s) => s.id === b.special), rec = D.raids.find((x) => x.id === String(b.post));
+    if (!sp) throw new Error('not a special of today'); if (!rec) throw new Error('post not among today\'s raids'); if (D.specials[sp.id]) throw new Error('special already done');
+    D.specials[sp.id] = rec.id; rec.special = sp.id; save(); return { ok: true, specials: D.specials };
+  }
   if (b.action === 'approve') r.review = 'approved'; else if (b.action === 'block') r.review = 'blocked'; else if (b.action === 'recheck') delete r.review;
   else if (b.action === 'resolved') { // admin checked the chain: nothing went out → credits due again
     for (const it of r.pay || []) if (it.status === 'sending' || it.status === 'failed') { it.status = 'void'; for (const d of it.days || []) for (const c of Object.values(r.days[d]?.chests || {})) if (c.paid === it.week) delete c.paid; }
