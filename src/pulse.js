@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rpc, tokenMeta, registry, formatUnits, callContract, TOPIC_TRANSFER } from './core.js';
+import { rpc, rpcUrls, tokenMeta, registry, formatUnits, callContract, TOPIC_TRANSFER } from './core.js';
 import { label } from './explain.js';
 import { latest } from './feeds.js';
 
@@ -32,7 +32,7 @@ for (const [a, l] of Object.entries(KNOWN)) if (info[a]) info[a].l = l;
 
 function A(a) {
   a = String(a || ZERO).toLowerCase();
-  if (!idx.has(a)) { idx.set(a, st.addrs.length); st.addrs.push(a); }
+  if (!idx.has(a)) { idx.set(a, st.addrs.length); st.addrs.push(a); xAdd(a); }
   return idx.get(a);
 }
 
@@ -164,11 +164,13 @@ function save() {
   try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', JSON.stringify({ ...st, info })); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.error('[pulse] save', e.message); }
 }
 let started = false;
+const LANDMARKS = ['cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c', 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', 'cb08d80dfa7ef55232d766392c61aef39c15cd7405cf', 'cb717738e37de5d4cd9ff405d9b77a5f18cf0d51e830', 'cb728dc4c2b09888ed60d88096558503144a183c3f6a', 'cb313b5e681ecd5e6086cc5609bfba595c2b8885488f', 'cb28038a9193bae19a0e4567990774679e27574c2d2d', 'cb22383f562c9f7208844ca4de84e23210d269a7a755', 'cb25a9c8c7dd02429e0e3a49c3910b3d47e0e3e7259a'];
 export function startPulse() {
   if (started || process.env.PULSE_OFF === '1') return; started = true;
   setInterval(tick, 3000).unref(); tick().then(() => backfill());
-  setTimeout(() => warmTokens(['cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c', 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6', 'cb08d80dfa7ef55232d766392c61aef39c15cd7405cf', 'cb717738e37de5d4cd9ff405d9b77a5f18cf0d51e830', 'cb728dc4c2b09888ed60d88096558503144a183c3f6a', 'cb313b5e681ecd5e6086cc5609bfba595c2b8885488f', 'cb28038a9193bae19a0e4567990774679e27574c2d2d', 'cb22383f562c9f7208844ca4de84e23210d269a7a755', 'cb25a9c8c7dd02429e0e3a49c3910b3d47e0e3e7259a']), 20_000);
-  setInterval(() => warmTokens(['cb19c7acc4c292d2943ba23c2eaa5d9c5a6652a8710c', 'cb08cc3cbdd95983bfd8ad653cd99eabe681052e1af6']), 1800_000).unref();
+  setTimeout(() => warmTokens(LANDMARKS), 20_000);
+  setInterval(() => warmTokens(LANDMARKS), 1800_000).unref();
+  setTimeout(xcbScan, 90_000); setInterval(xcbScan, 1800_000).unref();
   setInterval(save, 60_000).unref();
 }
 
@@ -185,6 +187,52 @@ function history(hours) {
   for (const i of used) { const a = st.addrs[i]; addrs[i] = a; if (info[a]) labels[i] = info[a]; }
   const covered = st.blocks.length ? st.blocks[0][1] : null;
   return { hours: h, now: Math.floor(Date.now() / 1000), head: st.head, from: covered, blocks, perMiner, ev: ev.map(pub), addrs, labels, px: latest('xcb') };
+}
+
+// ---------- holder ranking: "which place am I?" for XCB and every landmark token ----------
+// XCB has no Transfer logs, so its list is built from every address Pulse has ever seen (live blocks, all holders
+// of the landmark tokens, every address someone looked up) and their live balances. Silent wallets that never
+// showed up are missing, so an XCB place is "at least" that place.
+const XR = path.join(HERE, '..', 'data', 'xcbrank.json');
+const xUni = new Set(); let xDirty = false, xRank = null, xBusy = false;
+try { for (const a of JSON.parse(fs.readFileSync(XR, 'utf8')).addrs || []) xUni.add(a); } catch { /* first start */ }
+for (const a of st.addrs) xUni.add(a);
+function xAdd(a) { if (a && a !== ZERO && !xUni.has(a)) { xUni.add(a); xDirty = true; } }
+async function balancesBatch(list) {                     // one JSON-RPC batch, raw balances as BigInt (null = failed)
+  for (const url of rpcUrls()) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(20000),
+        body: JSON.stringify(list.map((a, id) => ({ jsonrpc: '2.0', id, method: 'xcb_getBalance', params: [a, 'latest'] }))) });
+      const j = await r.json(); if (!Array.isArray(j)) throw new Error('no batch answer');
+      const out = new Array(list.length).fill(null);
+      for (const x of j) if (x && x.result != null) out[x.id] = BigInt(x.result);
+      return out;
+    } catch { /* next node */ }
+  }
+  return new Array(list.length).fill(null);
+}
+async function xcbScan() {
+  if (xBusy) return; xBusy = true;
+  try {
+    const all = [...xUni], bal = [];
+    for (let k = 0; k < all.length; k += 100) {
+      const part = all.slice(k, k + 100), got = await balancesBatch(part);
+      part.forEach((a, j) => { if (got[j] != null && got[j] > 0n) bal.push([a, got[j]]); });
+    }
+    bal.sort((x, y) => (y[1] > x[1] ? 1 : y[1] < x[1] ? -1 : 0));
+    xRank = { at: Date.now(), amts: bal.map(([, v]) => v), known: all.length };
+    if (xDirty) { fs.writeFileSync(XR + '.tmp', JSON.stringify({ addrs: all })); fs.renameSync(XR + '.tmp', XR); xDirty = false; }
+    console.log(`[pulse] xcb ranking: ${bal.length} holders out of ${all.length} known addresses`);
+  } catch (e) { console.error('[pulse] xcb ranking', e.message); }
+  xBusy = false;
+}
+// place = 1 + number of holders with strictly more (sorted descending list, binary search); gap = what is missing to the place ahead
+function placeOf(amts, mine, d) {
+  if (!amts || !amts.length || mine <= 0n) return null;
+  let lo = 0, hi = amts.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (amts[m] > mine) lo = m + 1; else hi = m; }
+  const inList = lo < amts.length && amts.indexOf(mine, lo) !== -1;
+  return { place: lo + 1, of: amts.length + (inList ? 0 : 1), gap: lo > 0 ? num(amts[lo - 1] - mine + 1n, d) : 0 };
 }
 
 // ---------- address details (click on a node) ----------
@@ -213,7 +261,8 @@ async function countHolders(a, decimals) {               // slow for big tokens 
       if (!info[addr]) { try { const raw = await label(addr); if (!/^cb[0-9a-f]{4}…/.test(raw)) l = raw.replace(/^the /, ''); } catch { /* none */ } if (addr.endsWith('dead')) { l = 'burn address'; k = 'burn'; } }
       top.push({ a: addr, i: idx.get(addr) ?? null, l, k, amount: num(v, decimals), share: Number((v * 10000n) / total) / 100 });
     }
-    holderCache.set(a, { at: Date.now(), holders: pos.length, transfersAll: n, top });
+    for (const [k] of pos) xAdd(k);
+    holderCache.set(a, { at: Date.now(), holders: pos.length, transfersAll: n, top, amts: pos.map(([, v]) => v), decimals });
   } catch (e) { console.error('[pulse] holders', a.slice(0, 8), e.message); }
   holderBusy.delete(a);
 }
@@ -256,18 +305,25 @@ async function details(a) {
     }
     for (const b of st.blocks) if (b[2] === i) blocks++;
   }
+  xAdd(a);
+  for (const t of LANDMARKS) toks.add(t);
   const bal = async (t) => {
-    try { const { d, sym } = await dec(t); const r = await callContract(t, 'balanceOf(address)', [a], ['uint256']); return { token: t, symbol: t === DOCKIE ? 'dOckie' : sym || t.slice(0, 6), amount: num(r.values[0], d) }; } catch { return null; }
+    try {
+      const { d, sym } = await dec(t); const r = await callContract(t, 'balanceOf(address)', [a], ['uint256']); const raw = BigInt(r.values[0]);
+      const h = holderCache.get(t); if (!h || Date.now() - h.at > 1800_000) tokenFacts(t).catch(() => {});
+      return { token: t, symbol: t === DOCKIE ? 'dOckie' : sym || t.slice(0, 6), amount: num(raw, d), rank: h ? placeOf(h.amts, raw, d) : null };
+    } catch { return null; }
   };
+  let xcbRank = null;
   const [xcb, code, tokens, token] = await Promise.all([
-    rpc('xcb_getBalance', [a, 'latest']).then((h) => num(h, 18)).catch(() => null),
+    rpc('xcb_getBalance', [a, 'latest']).then((h) => { const raw = BigInt(h); if (xRank) xcbRank = { ...placeOf(xRank.amts, raw, 18), atLeast: true }; return num(raw, 18); }).catch(() => null),
     isContract(a),
-    Promise.all([...toks].slice(0, 8).map(bal)),
+    Promise.all([...toks].slice(0, 16).map(bal)),
     isContract(a).then((isC) => (isC ? tokenFacts(a) : null)),
   ]);
   const name = (j) => { const x = st.addrs[j]; return { i: j, a: x, l: info[x]?.l || null, k: info[x]?.k || 'wallet' }; };
   const v = {
-    address: a, i, info: info[a] || null, contract: code, xcb, px: latest('xcb'), token,
+    address: a, i, info: info[a] || null, contract: code, xcb, xcbRank: xcbRank?.place ? xcbRank : null, px: latest('xcb'), token,
     tokens: tokens.filter((t) => t && t.amount > 0),
     window: { from: st.blocks[0]?.[1] || null, inXcb: inX, outXcb: outX, txIn: nIn, txOut: nOut, first, last, blocksMined: blocks, transfers: flows, volume: flowVol },
     counterparties: [...cp.entries()].sort((x, y) => y[1] - x[1]).slice(0, 8).map(([j, n]) => ({ ...name(j), n })),

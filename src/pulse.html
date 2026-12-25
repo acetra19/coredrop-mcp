@@ -97,6 +97,8 @@ canvas{cursor:none}
 #detail .cell span{display:block;font-size:10px;opacity:.55}
 #detail .cell b{font-weight:400;color:#fff;font-size:14px}
 #detail .tk{display:flex;justify-content:space-between;font-size:12px;padding:4px 0}
+#detail .rk{font-size:11px;color:#3dff9a;margin:-2px 0 6px}#detail .rk b{font:600 12px Orb,sans-serif;color:#3dff9a}#detail .rk span{opacity:.6;color:#cfe}
+#detail .rknote{font-size:10px;opacity:.4;margin-top:6px;line-height:1.4}
 #detail .cp{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:6px 8px;border-radius:6px;cursor:pointer}
 #detail .cp:hover{background:rgba(25,240,255,.08)}
 #detail .mv{display:flex;gap:8px;font-size:11.5px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.05);align-items:baseline}
@@ -793,8 +795,11 @@ async function openDetail(n) {
     if (T.pending) setTimeout(() => { if (sel === n) openDetail(n); }, 6000);
     if (T.web) h += `<div class="acts"><a class="btn" href="${T.web}" target="_blank" rel="noopener">WEBSITE ↗</a></div>`;
   }
+  const rk = (r, sym, atLeast) => r ? `<div class="rk"><b>#${r.place.toLocaleString('en')}</b> of ${atLeast ? '≥' : ''}${r.of.toLocaleString('en')} ${sym} holders${r.gap > 0 ? ` <span>· +${fmt(r.gap)} ${sym} to #${(r.place - 1).toLocaleString('en')}</span>` : r.place === 1 ? ' <span>· top holder</span>' : ''}</div>` : '';
   h += `<div class="sec">${d.token ? 'HELD BY THIS CONTRACT' : 'BALANCE'}</div><div class="bal">${d.xcb == null ? '–' : fmt(d.xcb)}<small>XCB${usd}</small></div>`;
-  if (d.tokens.length) h += d.tokens.map((t) => `<div class="tk"><span>${t.symbol}</span><span>${fmt(t.amount)}</span></div>`).join('');
+  if (!d.contract) h += rk(d.xcbRank, 'XCB', true);
+  if (d.tokens.length) h += d.tokens.map((t) => `<div class="tk"><span>${t.symbol}</span><span>${fmt(t.amount)}</span></div>${d.contract ? '' : rk(t.rank, t.symbol)}`).join('');
+  if (!d.contract && (d.xcbRank || d.tokens.some((t) => t.rank))) h += `<div class="rknote">XCB places count every address Pulse has seen; wallets that never moved since are missing, so it is “at least”. Coins on an exchange are not in your own wallet and do not count.</div>`;
   h += `<div class="sec">LAST ${Math.max(1, Math.round((Date.now() / 1000 - (W.from || Date.now() / 1000)) / 86400))} DAYS</div><div class="grid">`;
   if (W.blocksMined) h += `<div class="cell"><span>blocks mined</span><b>${W.blocksMined.toLocaleString('en')}</b></div><div class="cell"><span>share of all blocks</span><b>${(100 * W.blocksMined / Math.max(1, BLOCKS.length * 7 || 1)).toFixed(1)}%</b></div>`;
   if (W.transfers) h += `<div class="cell"><span>token transfers</span><b>${W.transfers.toLocaleString('en')}</b></div><div class="cell"><span>volume moved</span><b>${fmt(W.volume)}</b></div>`;
