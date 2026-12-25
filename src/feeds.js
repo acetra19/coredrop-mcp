@@ -19,6 +19,7 @@ export const KEYS = ['xcb', 'ctn', 'dockie', 'holders', 'burn', 'wall', 'qpon'];
 
 let st = { s: Object.fromEntries(KEYS.map((k) => [k, []])), supply: { xcb: 77321290, ctn: 221278000, at: 0 }, boot: {} };
 try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); st = { ...st, ...j, s: { ...st.s, ...j.s } }; } catch { /* fresh */ }
+if (!st.ctnCarry) st.ctnCarry = { mid: 0.00655, last: 0.007 };
 const save = () => { fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE + '.tmp', JSON.stringify(st)); fs.renameSync(FILE + '.tmp', FILE); };
 
 // ---------- sources ----------
@@ -36,7 +37,31 @@ async function ping() {
 }
 const round = (v, d = 6) => Math.round(v * 10 ** d) / 10 ** d;
 async function xcbUsd() { const p = (await ping()).xcb_usdc; return p && p.mid > 0 ? round(p.mid) : null; }
-async function ctnUsd() { const p = (await ping()).ctn_usdc; return p && p.mid > 0 ? round(p.mid) : null; }
+// Ping drops a pair from /summary when it had no trade for 24 h (CTN on 25.12.2026). Then the last trade price comes
+// from /trends. No new trade = no price move: we keep the last measured mid as long as the last trade price is unchanged.
+let trendCache = { at: 0, j: null };
+async function trendsCtn() {
+  if (Date.now() - trendCache.at < 5 * 60_000 && trendCache.j) return trendCache.j;
+  const j = await (await fetch('https://api.ping.exchange/marketdata/trends/all/ctn', { signal: AbortSignal.timeout(10000), headers: UA })).json();
+  trendCache = { at: Date.now(), j }; return j;
+}
+const ctnFromTrade = (last) => { const c = st.ctnCarry; return c && Math.abs(c.last - last) < 1e-12 ? c.mid : round(last); };
+async function ctnUsd() {
+  const p = (await ping()).ctn_usdc;
+  if (p && p.mid > 0) { st.ctnCarry = { mid: round(p.mid), last: p.last }; return round(p.mid); }
+  const t = (await trendsCtn()).ctn_usdc?.trends || {}; const ks = Object.keys(t).sort(); const last = ks.length ? +t[ks.at(-1)] : 0;
+  return last > 0 ? ctnFromTrade(last) : null;
+}
+/** Fill a gap in the CTN samples from the 15-minute trend points (same rule as ctnUsd). */
+async function fillCtnGap() {
+  const a = st.s.ctn; const lastT = a.length ? a[a.length - 1][0] : 0; if (Date.now() - lastT < 25 * 60_000) return;
+  try {
+    const t = (await trendsCtn()).ctn_usdc?.trends || {};
+    const pts = Object.entries(t).map(([k, v]) => [Date.parse(k), +v]).filter(([ts, v]) => ts > lastT && v > 0).sort((x, y) => x[0] - y[0]);
+    for (const [ts, v] of pts) push('ctn', ts, ctnFromTrade(v));
+    if (pts.length) console.log(`[feeds] ctn gap filled with ${pts.length} trend points`);
+  } catch (e) { console.log('[feeds] ctn gap', e.message); }
+}
 /** Price of 1,000 dOckie in CTN from the pool reserves. */
 async function dockieCtn() {
   const [{ values: r }, { values: t0 }] = await Promise.all([callContract(DOCKIE_POOL, 'getReserves()', [], ['uint112', 'uint112', 'uint32']), callContract(DOCKIE_POOL, 'token0()', [], ['address'])]);
@@ -116,6 +141,7 @@ let tick = 0;
 async function sample() {
   const t = Date.now();
   const hourly = tick++ % 6 === 0;
+  await fillCtnGap();
   for (const k of ['xcb', 'ctn', 'dockie', ...(hourly ? ['holders', 'burn', 'wall', 'qpon'] : [])]) push(k, t, await live(k));
   await refreshSupply();
   save();
