@@ -98,7 +98,7 @@ function targetOf(day) { if (db.targetDay?.day === day) return db.targetDay.hand
 const profiles = new Map(); // handle -> {at, p}
 async function profileOf(handle) {
   const k = handle.toLowerCase(), c = profiles.get(k);
-  if (c && Date.now() - c.at < 6 * 3600_000) return c.p;
+  if (c && Date.now() - c.at < (c.p.followers == null ? 5 * 60_000 : 6 * 3600_000)) return c.p; // a failed lookup is tried again soon
   let p = { handle, name: handle, avatar: null, followers: null };
   try {
     const r = await fetch(`https://api.fxtwitter.com/${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'coredrop-raiders' } });
@@ -107,6 +107,16 @@ async function profileOf(handle) {
   } catch (e) {}
   profiles.set(k, { at: Date.now(), p }); return p;
 }
+// Followers of the account a post replies to. The replied-to post itself carries them; the profile lookup often answers 404 even for big accounts (27.12.).
+async function replyFollowersOf(t) {
+  if (t.replying_to_status) for (let i = 0; i < 2; i++) try {
+    const r = await fetch(`https://api.fxtwitter.com/i/status/${encodeURIComponent(t.replying_to_status)}`, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'coredrop-raiders' } });
+    const a = r.ok ? (await r.json()).tweet?.author : null;
+    if (a && String(a.screen_name).toLowerCase() === String(t.replying_to).toLowerCase() && a.followers != null) return a.followers;
+  } catch (e) {}
+  return (await profileOf(String(t.replying_to))).followers;
+}
+const VIDEO_LINK = /(?:youtube\.com\/(?:watch|shorts\/|live\/)|youtu\.be\/|vimeo\.com\/\d|tiktok\.com\/(?:@[\w.]+\/video\/|t\/)|v[mt]\.tiktok\.com\/)/i; // a linked video counts as a video
 const BUDGET = () => Number(process.env.RAIDERS_BUDGET || 5_000_000);
 const DAILY = () => Number(process.env.RAIDERS_DAILY || 250_000);
 
@@ -122,7 +132,7 @@ function roll(table) { let r = crypto.randomInt(100); for (const [v, p] of table
 
 // ---------- daily specials (3 of the pool, same for everyone, seeded by the day) ----------
 const SPECIALS = [
-  { id: 'media', icon: '🖼', test: (t) => !!(t.media && (t.media.all || t.media.photos || t.media.videos)), en: 'A raid with an image or video', de: 'Ein Raid mit Bild oder Video', ja: '画像または動画付きのレイド', zh: '带图片或视频的突袭', nl: 'Een raid met een afbeelding of video' },
+  { id: 'media', icon: '🖼', test: (t) => !!(t.media && (t.media.all || t.media.photos || t.media.videos)) || VIDEO_LINK.test(fullText(t)), en: 'A raid with an image or video', de: 'Ein Raid mit Bild oder Video', ja: '画像または動画付きのレイド', zh: '带图片或视频的突袭', nl: 'Een raid met een afbeelding of video' },
   { id: 'quote', icon: '🔁', test: (t) => !!t.quote, en: 'A quote post (quote a Core or coredrop post)', de: 'Ein Zitat-Post (zitiere einen Core- oder coredrop-Post)', ja: '引用投稿(CoreまたはcoredropのPostを引用)', zh: '引用帖（引用 Core 或 coredrop 的帖子）', nl: 'Een citaatpost (citeer een Core- of coredrop-post)' },
   { id: 'link', icon: '🔗', test: (t) => /coredrop\.fun/i.test(fullText(t)), en: 'A raid with a link to coredrop.fun', de: 'Ein Raid mit Link zu coredrop.fun', ja: 'coredrop.funへのリンク付きレイド', zh: '带 coredrop.fun 链接的突袭', nl: 'Een raid met een link naar coredrop.fun' },
   { id: 'thread', icon: '🧵', test: (t, h) => !!t.replying_to && String(t.replying_to).toLowerCase() === h, en: 'Reply to one of your own raids (thread)', de: 'Antworte auf einen deiner eigenen Raids (Thread)', ja: '自分のレイドに返信(スレッド)', zh: '回复你自己的一条突袭（帖子串）', nl: 'Reageer op een van je eigen raids (thread)' },
@@ -259,7 +269,7 @@ async function raid(r, link) {
   const last = D.raids.reduce((a, x) => Math.max(a, x.postedAt || 0), 0);
   if (last && Math.abs(at - last) < GAP * 1000) throw new Error(`Leave at least ${GAP / 60} minutes between two raids.`);
   if (specialsOf(day).some((s) => s.id === 'hooktime' && !D.specials.hooktime)) t._hookBest = hookBestOf(r.id, day);
-  if (fremd && specialsOf(day).some((s) => s.id === 'reply' && !D.specials.reply)) t._replyFollowers = (await profileOf(String(t.replying_to))).followers;
+  if (fremd && specialsOf(day).some((s) => s.id === 'reply' && !D.specials.reply)) t._replyFollowers = await replyFollowersOf(t);
   // the first open special of the day this post fulfils
   const sp = specialsOf(day).find((s) => !D.specials[s.id] && s.test(t, r.handle));
   const rec = { id: t.id, url: `https://x.com/${t.handle}/status/${t.id}`, at: new Date().toISOString(), postedAt: at, sh: [...sh], special: sp?.id, reply: fremd || undefined, target: onTarget || undefined };
