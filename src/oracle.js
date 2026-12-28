@@ -544,8 +544,9 @@ async function refRound() {
       if (!payoutEnabled()) { e.status = 'ready'; continue; }
       if (all.filter((x) => x.ref === e.ref && ['ok', 'sent', 'sending'].includes(x.status)).length >= REF.max()) { e.status = 'max'; continue; }
       let a = null, b = null; try { a = await certified(e.ref); b = await certified(fid); } catch { /* source down */ }
-      if (a === null || b === null) { e.status = 'waiting_verification'; continue; }
-      if (!a || !b) { e.status = 'not_verified'; continue; }
+      // 28.12. (Flo): without the CorePass key the check is unknown (null) → an admin 'approve' pays anyway (farm check done by hand)
+      if ((a === null || b === null) && e.review !== 'approved') { e.status = 'waiting_verification'; continue; }
+      if ((a !== null && !a) || (b !== null && !b)) { e.status = 'not_verified'; continue; }
       if (e.review !== 'approved') {
         const flags = [...(await farmOf(fid)).flags]; if (sharedConnection(fid, e.ref)) flags.push('shared_connection_with_referrer');
         if (flags.length) { e.status = 'review'; e.flags = flags; continue; }
@@ -1272,7 +1273,7 @@ export async function handleOracle(req, res, url) {
     if (p === '/callout/api/admin/ref' && req.method === 'POST') {
       const b = await readJson(req); if (!adminOk(b.token)) { json(res, 403, { error: 'Forbidden' }); return true; }
       const e = refDb().by[b.friend];
-      if (e && b.v) { if (b.v === 'approve') { e.review = 'approved'; if (e.status === 'review') e.status = 'counting'; } else if (b.v === 'block') e.status = 'blocked'; else if (b.v === 'resolved' && ['sending', 'failed'].includes(e.status)) { e.status = b.paid ? 'ok' : 'counting'; delete e.hold; } save(); }
+      if (e && b.v) { if (b.v === 'approve') { e.review = 'approved'; if (['review', 'waiting_verification'].includes(e.status)) e.status = 'counting'; } else if (b.v === 'block') e.status = 'blocked'; else if (b.v === 'resolved' && ['sending', 'failed'].includes(e.status)) { e.status = b.paid ? 'ok' : 'counting'; delete e.hold; } save(); }
       json(res, 200, { ref: Object.entries(refDb().by).map(([fid, x]) => ({ friend: fid, name: profileOf(fid).name, ref: x.ref, refName: profileOf(x.ref).name, ...x })) }); return true;
     }
     if (p === '/callout/api/support' && req.method === 'GET') { const team = process.env.SUPPORT_ADDRESS; json(res, 200, { to: team || process.env.PRIZE_ADDRESS || null, kind: team ? 'team' : 'pot' }); return true; }
