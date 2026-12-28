@@ -208,7 +208,7 @@ function state(r) {
     legendary, chests,
     credited: credits.reduce((a, c) => a + c.amount, 0),
     paid: pay.filter((p) => p.status === 'ok').reduce((a, p) => a + p.amount, 0),
-    hold: r?.hold || null, streak: r ? streak(r) : 0,
+    hold: r?.hold || null, streak: r ? streak(r) : 0, week: weekOf(r),
     odds: Object.fromEntries(Object.entries(CHESTS).map(([k, c]) => [k, { at: c.at, table: c.table, ev: Math.round(ev(c.table)) }])),
     rules: { tag: '#CoreRaiders', extra: '$CTN $XCB #CoreBlockchain $dOckie', perDay: PER_DAY },
     potToday: Math.max(0, DAILY() - (db.spent[day] || 0)) > 0,
@@ -216,6 +216,12 @@ function state(r) {
     target: { handle: targetOf(day), hit: !!D.chests?.target, bonus: TARGET_BONUS() },
     tiktok: { linked: r?.tt || null, at: TT_AT, unlocked: n >= TT_AT, done: !!D.chests?.tiktok, url: D.chests?.tiktok?.url || null, prize: TT_PRIZE() },
   };
+}
+// this week against last week; `pace` = raids last week up to the same weekday and time, so a Monday is not compared with a whole week
+export function weekOf(r, now = Date.now()) {
+  const a = weekStart(now), b = weekStart(now - 7 * 86400_000), D = Object.entries(r?.days || {}), cur = D.filter(([d]) => d >= a), old = D.filter(([d]) => d >= b && d < a);
+  const raids = (l) => l.reduce((n, [, x]) => n + (x.raids || []).length, 0), won = (l) => l.flatMap(([, x]) => Object.values(x.chests || {})).reduce((n, c) => n + c.amount, 0);
+  return { raids: raids(cur), won: won(cur), lastRaids: raids(old), lastWon: won(old), pace: old.flatMap(([, x]) => x.raids || []).filter((x) => Date.parse(x.at) <= now - 7 * 86400_000).length };
 }
 function streak(r) {
   let n = 0, t = Date.now(); if (!(r.days?.[dayKey(t)]?.raids?.length)) t -= 86400_000;
