@@ -231,7 +231,7 @@ async function payRound() {
       if (e.status === 'sending' || e.status === 'failed') { e.hold = 'admin'; continue; } // never resend blindly
       if (!payoutEnabled()) { e.status = 'ready'; continue; }
       let c = null; try { c = await calloutRead.certified(e.uid); } catch { /* source down */ }
-      const open = (e.kind === 'day' || e.kind === 'star') && !process.env.COREPASS_API_KEY; // small day prizes go out without the ID check until the CorePass key exists (farm check below stays)
+      const open = e.handVerified || (e.kind === 'day' || e.kind === 'star') && !process.env.COREPASS_API_KEY; // small day prizes go out without the ID check until the CorePass key exists (farm check below stays)
       if (c === null && !open) { e.status = 'waiting_verification'; continue; }
       if (!c && !open) { e.status = 'not_verified'; continue; }
       if (e.review !== 'approved') { const flags = (await farmOf(e.uid)).flags || []; if (flags.length) { e.status = 'review'; e.flags = flags; continue; } }
@@ -281,6 +281,7 @@ export async function handleHook(req, res, url) {
       if (b.list) { json(res, 200, { pay: db.pay }); return true; }
       const e = db.pay[b.key]; if (!e) { json(res, 404, { error: 'not found' }); return true; }
       if (b.v === 'approve') { e.review = 'approved'; if (e.status === 'review') e.status = 'queued'; }
+      else if (b.v === 'release') { if (!['queued', 'waiting_verification', 'ready'].includes(e.status)) throw new Error('not waiting'); e.handVerified = new Date().toISOString(); } // released by hand while the CorePass key is missing; the farm check still runs
       else if (b.v === 'block') e.status = 'blocked';
       else if (b.v === 'resolved') { e.status = b.paid ? 'ok' : b.resend ? 'queued' : 'blocked'; delete e.hold; if (b.tx) e.tx = b.tx; } // only an explicit resend sends again
       saveNow(); json(res, 200, { ok: true, entry: e }); return true;
