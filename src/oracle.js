@@ -423,6 +423,8 @@ function leagueOf(id, month = monthKey(new Date().toISOString())) {
 
 // Monthly pot (Flo 15.12.): 250k dOckie + 25k per qualified caller, at most 2M. Fewer than 5 qualified: the pot rolls over.
 export const POT = { base: 250_000, perPlayer: 25_000, max: 2_000_000, minPlayers: 5, start: '2026-12' };
+// Team accounts (same list as dOckie Hook): ranked and counted, but never paid; their share goes to the other winners (Flo 02.01.)
+const noPrize = (id) => (process.env.HOOK_NO_PRIZE || '').toLowerCase().split(/[\s,]+/).filter(Boolean).includes(String(id).toLowerCase());
 function potOf(month) {
   const frozen = db.payouts?.[month];
   if (frozen) return frozen.pot; // a finished month is never recomputed
@@ -447,7 +449,7 @@ function freezeMonth(mk) {
   const pot = potOf(mk);
   const rec = { month: mk, frozenAt: new Date().toISOString(), pot, items: [], status: pot.paid ? 'paying' : 'rolled' };
   if (pot.paid) {
-    const pool = leaderboard('month', mk).filter((r) => r.eligible && r.points > 0);
+    const pool = leaderboard('month', mk).filter((r) => r.eligible && r.points > 0 && !noPrize(r.id));
     const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
     for (const r of pool) { const amount = Math.floor((pot.amount * r.points ** 2) / sum); if (amount >= 1) rec.items.push({ id: r.id, name: r.name, place: r.place, points: r.points, amount, status: 'pending' }); }
   }
@@ -536,7 +538,7 @@ async function refRound() {
   try {
     const R = refDb(); const all = Object.values(R.by);
     for (const [fid, e] of Object.entries(R.by)) {
-      if (e.status === 'ok' || e.status === 'blocked') continue;
+      if (e.status === 'ok' || e.status === 'blocked' || noPrize(e.ref)) continue;
       e.calls = statsOf(fid, monthKey(new Date().toISOString())).calls;
       if (e.calls < REF.calls()) { e.status = 'counting'; continue; }
       if (e.status === 'sent') { const r = await receipt(e.tx); if (r) { e.status = r.status === 'ok' ? 'ok' : 'failed'; e.block = r.block; } continue; }
@@ -610,7 +612,7 @@ async function pctRound(force = false) {
     const spent = P.pay.filter((x) => ['ok', 'sent', 'sending'].includes(x.status)).reduce((a, x) => a + x.amount, 0);
     let left = PCT.budget() - spent;
     for (const [id, amount] of Object.entries(P.credit)) {
-      if (amount < PCT.min()) continue;
+      if (amount < PCT.min() || noPrize(id)) continue;
       if (P.pay.some((x) => x.id === id && (x.status === 'sending' || x.status === 'failed'))) continue; // admin first
       if (P.pay.some((x) => x.id === id && x.week === week && x.status !== 'void')) continue;
       if (refDb().hold?.[id] === 'blocked') continue;
@@ -832,7 +834,7 @@ setTimeout(() => tgBoot().catch((e) => console.log('[tg]', e.message)), 3000).un
 
 /** Share of this month's prize pot: proportional to points squared among qualified callers with positive points (like Metaculus). */
 function monthShare(id) {
-  const pool = leaderboard('month').filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
+  const pool = leaderboard('month').filter((r) => r.eligible && r.points > 0 && !noPrize(r.id)); const sum = pool.reduce((a, r) => a + r.points ** 2, 0);
   const me = pool.find((r) => r.id === id); return sum && me ? Math.round((1000 * me.points ** 2) / sum) / 10 : 0;
 }
 
@@ -1201,7 +1203,7 @@ export async function handleOracle(req, res, url) {
       let rows = leaderboard(period, month).map((r) => ({ ...r, league: leagueOf(r.id, month).name }));
       const pot = period === 'month' ? potOf(month) : null;
       // share over the whole month (before any league filter), prize in dOckie only once enough callers qualified
-      if (period === 'month') { const pool = rows.filter((r) => r.eligible && r.points > 0); const sum = pool.reduce((a, r) => a + r.points ** 2, 0); rows = rows.map((r) => { const share = sum && r.eligible && r.points > 0 ? (r.points ** 2) / sum : 0; return { ...r, share: Math.round(share * 1000) / 10, prize: pot.paid ? Math.floor(pot.amount * share) : 0 }; }); }
+      if (period === 'month') { const pool = rows.filter((r) => r.eligible && r.points > 0 && !noPrize(r.id)); const sum = pool.reduce((a, r) => a + r.points ** 2, 0); rows = rows.map((r) => { const share = sum && r.eligible && r.points > 0 && !noPrize(r.id) ? (r.points ** 2) / sum : 0; return { ...r, share: Math.round(share * 1000) / 10, prize: pot.paid ? Math.floor(pot.amount * share) : 0 }; }); }
       const lg = url.searchParams.get('league');
       if (lg && LEAGUES.includes(lg)) rows = rows.filter((r) => r.league === lg).map((r, i) => ({ ...r, place: i + 1 }));
       const lt = leagueTable(month);
